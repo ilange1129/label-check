@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-<title>條碼與雙向文字即時核對 v4</title>
+<title>條碼與雙向文字即時核對 v5</title>
 <!-- 工業級 1D 條碼引擎 ZXing -->
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <!-- 離線 OCR 引擎 -->
@@ -34,11 +34,11 @@ width: 100%;
 height: 100%;
 }
 
-/* 鏡頭區加大比例 */
+/* 鏡頭區 */
 #camera-stage {
 position: relative;
-flex: 1.25;
-min-height: 44%;
+flex: 1.3;
+min-height: 45%;
 background: #000;
 overflow: hidden;
 }
@@ -55,7 +55,7 @@ display: none;
 z-index: 2;
 }
 
-/* 三區對位框：撐滿 96% 寬度至極限 */
+/* 單一大容錯取景框（上下預留手抖偏移空間，內部由動態框自動追蹤） */
 #hud {
 position: absolute;
 inset: 0;
@@ -70,43 +70,36 @@ padding-top: 26px;
 #scan-frame {
 position: relative;
 width: 96%;
-max-height: 82%;
-aspect-ratio: 2.2 / 1;
+max-height: 86%;
+aspect-ratio: 1.58 / 1;
 box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.62);
-border-radius: 8px;
-display: flex;
-flex-direction: column;
+border: 2px dashed rgba(255, 255, 255, 0.55);
+border-radius: 10px;
 overflow: hidden;
 transition: width 0.15s ease;
 }
 #scan-frame.compact {
-width: 72%;
+width: 74%;
 }
 
-.zone {
-position: relative;
-width: 100%;
-border: 2px solid rgba(255, 255, 255, 0.55);
-transition: border-color 0.12s, background-color 0.12s;
+/* 動態自動追蹤框（隨標籤實際上下位置即時移動） */
+.track-box {
+position: absolute;
+left: 1%;
+width: 98%;
+border: 2px solid rgba(255, 255, 255, 0.35);
+border-radius: 4px;
+transition: top 0.08s linear, height 0.08s linear, border-color 0.12s, background-color 0.12s;
 }
-/* 上 23% + 隔離 5% + 中條碼 44% + 隔離 5% + 下 23% = 100% */
-#zone-top { height: 23%; }
-#zone-mid { height: 44%; border-color: rgba(0, 229, 255, 0.85); }
-#zone-bot { height: 23%; }
+#track-top { top: 8%; height: 22%; }
+#track-mid { top: 32%; height: 36%; border-color: rgba(0, 229, 255, 0.72); }
+#track-bot { top: 70%; height: 22%; }
 
-.zone-gap {
-height: 5%;
-width: 100%;
-background: rgba(0, 0, 0, 0.74);
-border-left: 2px solid rgba(255, 255, 255, 0.25);
-border-right: 2px solid rgba(255, 255, 255, 0.25);
-}
-
-.zone.checking { border-color: #ffd60a; border-width: 3px; background: rgba(255, 214, 10, 0.10); }
-.zone.pass { border-color: #30d158; border-width: 3.5px; background: rgba(48, 209, 88, 0.18); }
-.zone.fail { border-color: #ff453a; border-width: 3.5px; background: rgba(255, 69, 58, 0.24); }
-#zone-mid.locking { border-color: #ffd60a; border-width: 3px; }
-#zone-mid.locked { border-color: #00e5ff; border-width: 3.5px; }
+.track-box.checking { border-color: #ffd60a; border-width: 2.5px; background: rgba(255, 214, 10, 0.08); }
+.track-box.pass { border-color: #30d158; border-width: 3px; background: rgba(48, 209, 88, 0.16); }
+.track-box.fail { border-color: #ff453a; border-width: 3px; background: rgba(255, 69, 58, 0.22); }
+#track-mid.locking { border-color: #ffd60a; border-width: 3px; }
+#track-mid.locked { border-color: #00e5ff; border-width: 3px; }
 
 .laser-line {
 position: absolute;
@@ -114,10 +107,9 @@ top: 50%;
 left: 0;
 right: 0;
 height: 1px;
-background: rgba(0, 229, 255, 0.55);
+background: rgba(0, 229, 255, 0.45);
 }
 
-/* 提示改放角落，不再遮住中央文字與條碼 */
 .zone-corner {
 position: absolute;
 top: 2px;
@@ -178,7 +170,7 @@ color: #000;
 border-color: #ffd60a;
 }
 
-/* 下方結果面板（緊湊排版讓出更多鏡頭高度） */
+/* 結果面板 */
 #result-panel {
 flex-shrink: 0;
 background: #16191f;
@@ -221,7 +213,7 @@ border-radius: 5px;
 cursor: pointer;
 }
 
-/* 三列數值＋翻正實拍預覽 */
+/* 三列數值＋翻正原圖 */
 .result-grid {
 display: flex;
 flex-direction: column;
@@ -290,7 +282,7 @@ flex-shrink: 0;
 .crop-preview {
 display: none;
 width: 100%;
-height: 24px;
+height: 26px;
 object-fit: contain;
 background: #000;
 border-radius: 4px;
@@ -302,7 +294,7 @@ border: 1px solid #2b323e;
 .diff-pass { color: #4ade80; }
 .diff-err { background: #ff3b30; color: #ffe600; padding: 0 2px; border-radius: 3px; }
 
-/* 灰階圖除錯面板（直接查看純灰階反相結果與調整對比） */
+/* 灰階除錯面板（確認 1:1 比例與白底對比） */
 #debug-panel {
 display: none;
 background: #0b0d11;
@@ -376,8 +368,8 @@ white-space: nowrap;
 @media (orientation: landscape) {
 #app { flex-direction: row; }
 #camera-stage { flex: 1.2; height: 100%; min-height: auto; }
-#hud { padding-top: 22px; }
-#scan-frame { width: 94%; max-height: 80%; }
+#hud { padding-top: 20px; }
+#scan-frame { width: 92%; max-height: 84%; }
 #result-panel {
 flex: 0.9;
 height: 100%;
@@ -451,14 +443,12 @@ max-width: 340px;
 
 <div id="hud">
 <div id="scan-frame">
-<div id="zone-top" class="zone"><span class="zone-corner">上排倒字</span></div>
-<div class="zone-gap"></div>
-<div id="zone-mid" class="zone">
+<div id="track-top" class="track-box"><span class="zone-corner">上排自動追蹤</span></div>
+<div id="track-mid" class="track-box">
 <div class="laser-line"></div>
-<span class="zone-corner">中間條碼</span>
+<span class="zone-corner">條碼自動追蹤</span>
 </div>
-<div class="zone-gap"></div>
-<div id="zone-bot" class="zone"><span class="zone-corner">下排正字</span></div>
+<div id="track-bot" class="track-box"><span class="zone-corner">下排自動追蹤</span></div>
 </div>
 </div>
 </div>
@@ -466,7 +456,7 @@ max-width: 340px;
 <!-- 結果與重啟區 -->
 <div id="result-panel">
 <div id="verdict-banner">
-<span id="verdict-text">對準標籤（條碼連讀 3 幀鎖定）</span>
+<span id="verdict-text">將標籤放進虛線框內（會自動追蹤）</span>
 <div id="counter-box">
 <span>✅ <strong id="cnt-pass">0</strong></span>
 <span>❌ <strong id="cnt-fail">0</strong></span>
@@ -508,7 +498,7 @@ max-width: 340px;
 <canvas id="dbg-bot"></canvas>
 </div>
 <div class="debug-row">
-<span>白底裁切百分位：<strong id="pct-val">82%</strong></span>
+<span>白底裁切：<strong id="pct-val">78%</strong></span>
 <div style="display:flex; gap:5px;">
 <button type="button" id="pct-minus" class="mini-btn">更白</button>
 <button type="button" id="pct-plus" class="mini-btn">更柔</button>
@@ -526,21 +516,21 @@ max-width: 340px;
 
 <!-- 啟動畫面 -->
 <div id="start-overlay">
-<h1>標籤條碼即時核對 v4</h1>
+<h1>標籤條碼即時核對 v5</h1>
 <div id="line-warn">
 偵測到 <strong>LINE 內建瀏覽器</strong>，請點右下角改用 <strong>Safari / Chrome</strong> 開啟。
 </div>
 <p id="start-desc">
-已升級為<strong>滿寬大框＋條碼 3 幀一致鎖定＋純灰階反相辨識</strong>。<br />
-對焦時請保持清晰不晃動，條碼達 3/3 即自動核對並定格。
+已升級為<strong>單一大容錯框（自動追蹤條碼上下偏移）</strong>，<br />
+並修復字體橫向壓扁問題，改以 <strong>1:1 原比例純灰階</strong>辨識。
 </p>
 <button type="button" id="start-btn">啟動鏡頭與辨識引擎</button>
 </div>
 
 <script>
 (() => {
-// 常數設定
-const BARCODE_LOCK_TARGET = 3; // 條碼需連續 3 幀相同才鎖定
+const BARCODE_LOCK_TARGET = 3;
+const OCR_TARGET_CHAR_H = 48; // Tesseract LSTM 最佳字高（1:1 等比例縮放不壓扁）
 
 // DOM 參照
 const video = document.getElementById('video');
@@ -548,9 +538,9 @@ const freezeCanvas = document.getElementById('freeze-canvas');
 const frozenPill = document.getElementById('frozen-pill');
 const scanFrame = document.getElementById('scan-frame');
 
-const zoneTop = document.getElementById('zone-top');
-const zoneMid = document.getElementById('zone-mid');
-const zoneBot = document.getElementById('zone-bot');
+const trackTop = document.getElementById('track-top');
+const trackMid = document.getElementById('track-mid');
+const trackBot = document.getElementById('track-bot');
 
 const verdictBanner = document.getElementById('verdict-banner');
 const verdictText = document.getElementById('verdict-text');
@@ -606,9 +596,8 @@ let isRunning = false;
 let isFrozen = false;
 let scanEpoch = 0;
 
-// 純灰階反相參數（無二值化）
 let invertMode = true;
-let whiteClipPct = 82; // 82% 以上溫和拉伸至純白，保留字體灰階反鋸齒
+let whiteClipPct = 78;
 let torchOn = false;
 let zoomSteps = [];
 let zoomIndex = 0;
@@ -629,9 +618,11 @@ let lastSnapshotData = { barcode: '', top: '', bot: '' };
 
 // 背景重用畫布
 const snapCanvas = document.createElement('canvas');
+const locCanvas = document.createElement('canvas');
 const bcCropCanvas = document.createElement('canvas');
 const bcPadCanvas = document.createElement('canvas');
 const rawCanvas = document.createElement('canvas');
+const grayCanvas = document.createElement('canvas');
 const padCanvas = document.createElement('canvas');
 
 // MARK: - 提示音與震動
@@ -745,7 +736,10 @@ startDesc.textContent = '正在初始化離線文字辨識引擎...';
 ocrWorker = await Tesseract.createWorker('eng');
 await ocrWorker.setParameters({
 tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
-tessedit_pageseg_mode: '7'
+tessedit_pageseg_mode: '7',
+load_system_dawg: '0',
+load_freq_dawg: '0',
+user_defined_dpi: '300'
 });
 
 startOverlay.style.display = 'none';
@@ -774,9 +768,9 @@ const candidates = [1.0, 1.5, 2.0, 2.5].filter(v => v >= caps.zoom.min && v <= c
 if (candidates.length >= 2) {
 zoomSteps = candidates;
 zoomBtn.style.display = 'inline-block';
-const preferIdx = zoomSteps.findIndex(v => v >= 1.5);
-if (preferIdx > 0) {
-zoomIndex = preferIdx;
+const preferIdx = zoomSteps.findIndex(v => v >= 2.0);
+zoomIndex = preferIdx > 0 ? preferIdx : (zoomSteps.findIndex(v => v >= 1.5) > 0 ? zoomSteps.findIndex(v => v >= 1.5) : 0);
+if (zoomIndex > 0) {
 try {
 await track.applyConstraints({ advanced: [{ zoom: zoomSteps[zoomIndex] }] });
 zoomBtn.classList.add('active');
@@ -856,7 +850,7 @@ pctVal.textContent = whiteClipPct + '%';
 });
 
 pctPlus.addEventListener('click', () => {
-whiteClipPct = Math.min(98, whiteClipPct + 5);
+whiteClipPct = Math.min(95, whiteClipPct + 5);
 pctVal.textContent = whiteClipPct + '%';
 });
 
@@ -883,11 +877,16 @@ frozenPill.classList.remove('show');
 previewTop.classList.remove('show');
 previewBot.classList.remove('show');
 
-zoneMid.classList.remove('locking', 'locked');
-zoneTop.classList.remove('checking', 'pass', 'fail');
-zoneBot.classList.remove('checking', 'pass', 'fail');
+updateTrackOverlay({
+topStart: 0.08, topEnd: 0.30,
+midStart: 0.32, midEnd: 0.68,
+botStart: 0.70, botEnd: 0.92
+});
+trackMid.classList.remove('locking', 'locked');
+trackTop.classList.remove('checking', 'pass', 'fail');
+trackBot.classList.remove('checking', 'pass', 'fail');
 
-setVerdict('', '對準標籤（條碼連讀 3 幀鎖定）');
+setVerdict('', '將標籤放進虛線框內（會自動追蹤）');
 setBarcodeRow('', 'idle', 0);
 setTextRow(rowTop, valTop, tagTop, '', '', 'idle', '條碼鎖定後自動核對');
 setTextRow(rowBot, valBot, tagBot, '', '', 'idle', '條碼鎖定後自動核對');
@@ -918,12 +917,12 @@ frozenPill.classList.add('show');
 manualFreezeBtn.style.display = 'none';
 
 if (barcode) {
-zoneMid.classList.remove('locking');
-zoneMid.classList.add('locked');
+trackMid.classList.remove('locking');
+trackMid.classList.add('locked');
 setBarcodeRow(barcode, 'locked', BARCODE_LOCK_TARGET);
 }
-applyZoneClass(zoneTop, topState);
-applyZoneClass(zoneBot, botState);
+applyZoneClass(trackTop, topState);
+applyZoneClass(trackBot, botState);
 setTextRow(rowTop, valTop, tagTop, topText, barcode, topState, '未辨識到上排');
 setTextRow(rowBot, valBot, tagBot, botText, barcode, botState, '未辨識到下排');
 
@@ -954,7 +953,7 @@ nextBtn.textContent = '🔄 繼續掃描下一張';
 }
 }
 
-// MARK: - 擷取畫面與精準裁切換算
+// MARK: - 擷取畫面與大框座標
 function captureFrameToSnapshot() {
 const w = video.videoWidth;
 const h = video.videoHeight;
@@ -967,29 +966,158 @@ snapCanvas.getContext('2d', { willReadFrequently: true }).drawImage(video, 0, 0,
 return true;
 }
 
-function getCropRect(el, padTopRatio = 0, padBotRatio = 0, padXRatio = 0) {
+function getScanFrameRect() {
 const vidW = snapCanvas.width;
 const vidH = snapCanvas.height;
 const vRect = video.getBoundingClientRect();
-const zRect = el.getBoundingClientRect();
+const fRect = scanFrame.getBoundingClientRect();
 if (!vidW || !vidH || !vRect.width || !vRect.height) return null;
 
 const scale = Math.max(vRect.width / vidW, vRect.height / vidH);
 const offsetX = (vidW * scale - vRect.width) / 2;
 const offsetY = (vidH * scale - vRect.height) / 2;
 
-const rawX = (zRect.left - vRect.left + offsetX) / scale;
-const rawY = (zRect.top - vRect.top + offsetY) / scale;
-const rawW = zRect.width / scale;
-const rawH = zRect.height / scale;
+const sx = Math.max(0, (fRect.left - vRect.left + offsetX) / scale);
+const sy = Math.max(0, (fRect.top - vRect.top + offsetY) / scale);
+const sw = Math.min(vidW - sx, fRect.width / scale);
+const sh = Math.min(vidH - sy, fRect.height / scale);
 
-const sx = Math.max(0, rawX + rawW * padXRatio);
-const sy = Math.max(0, rawY + rawH * padTopRatio);
-const sw = Math.min(vidW - sx, rawW * (1 - padXRatio * 2));
-const sh = Math.min(vidH - sy, rawH * (1 - padTopRatio - padBotRatio));
-
-if (sw < 20 || sh < 12) return null;
+if (sw < 40 || sh < 40) return null;
 return { sx, sy, sw, sh };
+}
+
+// MARK: - 大容錯核心：自動定位畫面中「白色條碼塊」的實際上下位置
+function locateZonesInFrame(frameRect) {
+const lw = 320;
+const lh = Math.max(120, Math.round((frameRect.sh / frameRect.sw) * lw));
+locCanvas.width = lw;
+locCanvas.height = lh;
+const ctx = locCanvas.getContext('2d', { willReadFrequently: true });
+ctx.drawImage(snapCanvas, frameRect.sx, frameRect.sy, frameRect.sw, frameRect.sh, 0, 0, lw, lh);
+
+const data = ctx.getImageData(0, 0, lw, lh).data;
+const lum = new Uint8Array(lw * lh);
+let minL = 255, maxL = 0;
+for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+const v = (data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8;
+lum[p] = v;
+if (v < minL) minL = v;
+if (v > maxL) maxL = v;
+}
+
+const span = Math.max(30, maxL - minL);
+const invSpan = 255 / span;
+
+const x0 = Math.floor(lw * 0.05);
+const x1 = Math.floor(lw * 0.95);
+const scanW = x1 - x0;
+
+const crossings = new Uint16Array(lh);
+const brightRatio = new Float32Array(lh);
+let maxCross = 0;
+
+for (let y = 0; y < lh; y++) {
+const off = y * lw;
+let bright = 0;
+let flips = 0;
+let state = ((lum[off + x0] - minL) * invSpan) > 128 ? 1 : 0;
+
+for (let x = x0; x < x1; x++) {
+const nl = (lum[off + x] - minL) * invSpan;
+if (nl > 125) bright++;
+// 遲滯比較避免雜訊誤觸發，精準抓出高頻條碼黑白線
+if (state === 0 && nl > 148) {
+state = 1;
+flips++;
+} else if (state === 1 && nl < 108) {
+state = 0;
+flips++;
+}
+}
+
+crossings[y] = flips;
+brightRatio[y] = bright / scanW;
+if (flips > maxCross) maxCross = flips;
+}
+
+// 條碼特徵：高頻黑白切換（條碼線條）＋ 足夠白底比例（排除純黑底、純白紙與文字行）
+const crossThresh = Math.max(28, Math.round(maxCross * 0.52));
+const isBarRow = new Uint8Array(lh);
+for (let y = 0; y < lh; y++) {
+if (crossings[y] >= crossThresh && brightRatio[y] >= 0.22) {
+isBarRow[y] = 1;
+}
+}
+
+// 垂直補洞（容許 2px 刮痕或反光斷裂）
+for (let y = 2; y < lh - 2; y++) {
+if (!isBarRow[y] && (isBarRow[y - 1] || isBarRow[y - 2]) && (isBarRow[y + 1] || isBarRow[y + 2])) {
+isBarRow[y] = 1;
+}
+}
+
+// 找所有連續條碼區塊，挑選最靠近畫面中央的那一塊（避免掃到鄰近標籤）
+const minRunH = Math.max(14, Math.round(lh * 0.14));
+const runs = [];
+let start = -1;
+for (let y = 0; y <= lh; y++) {
+const on = y < lh ? isBarRow[y] === 1 : false;
+if (on && start === -1) {
+start = y;
+} else if (!on && start !== -1) {
+const len = y - start;
+if (len >= minRunH) {
+runs.push({ start, end: y, center: (start + y) / 2 });
+}
+start = -1;
+}
+}
+
+if (runs.length === 0) {
+return {
+found: false,
+topStart: 0.08, topEnd: 0.30,
+midStart: 0.32, midEnd: 0.68,
+botStart: 0.70, botEnd: 0.92
+};
+}
+
+const midY = lh * 0.5;
+runs.sort((a, b) => Math.abs(a.center - midY) - Math.abs(b.center - midY));
+const best = runs[0];
+
+const midStart = best.start / lh;
+const midEnd = best.end / lh;
+const barH = midEnd - midStart;
+
+// 依標籤物理比例動態推算上下字區，保留與條碼的隔離縫隙
+const gap = Math.max(0.015, barH * 0.07);
+const textSpan = Math.min(0.32, Math.max(0.15, barH * 0.66));
+
+const topEnd = Math.max(0, midStart - gap);
+const topStart = Math.max(0, topEnd - textSpan);
+const botStart = Math.min(1, midEnd + gap);
+const botEnd = Math.min(1, botStart + textSpan);
+
+return { found: true, topStart, topEnd, midStart, midEnd, botStart, botEnd };
+}
+
+function updateTrackOverlay(z) {
+trackTop.style.top = (z.topStart * 100).toFixed(1) + '%';
+trackTop.style.height = Math.max(4, (z.topEnd - z.topStart) * 100).toFixed(1) + '%';
+trackMid.style.top = (z.midStart * 100).toFixed(1) + '%';
+trackMid.style.height = Math.max(8, (z.midEnd - z.midStart) * 100).toFixed(1) + '%';
+trackBot.style.top = (z.botStart * 100).toFixed(1) + '%';
+trackBot.style.height = Math.max(4, (z.botEnd - z.botStart) * 100).toFixed(1) + '%';
+}
+
+function subRect(frameRect, yStart, yEnd, padX = 0) {
+const h = (yEnd - yStart) * frameRect.sh;
+if (h < 14) return null;
+const sx = frameRect.sx + frameRect.sw * padX;
+const sw = frameRect.sw * (1 - padX * 2);
+const sy = frameRect.sy + frameRect.sh * yStart;
+return { sx, sy, sw, sh: h };
 }
 
 function sanitize(str) {
@@ -1032,11 +1160,8 @@ zxingReader.reset();
 return '';
 }
 
-async function tryDecodeRegion(el, expandY) {
-const crop = getCropRect(el, expandY ? -0.12 : 0, expandY ? -0.12 : 0, 0);
+async function decodeBarcodeFromCrop(crop) {
 if (!crop) return '';
-
-// 搭配滿寬大框，提高條碼最高採樣解析度至 1200px
 const targetW = Math.min(1200, Math.round(crop.sw));
 const targetH = Math.max(84, Math.round((crop.sh / crop.sw) * targetW));
 
@@ -1095,48 +1220,30 @@ if (code) return code;
 return '';
 }
 
-async function decodeBarcodeFromSnapshot() {
-const midCode = await tryDecodeRegion(zoneMid, true);
-if (midCode) return midCode;
-return await tryDecodeRegion(scanFrame, false);
-}
-
-// MARK: - 純灰階反相（不二值化，保留字體反鋸齒曲線）＋ OCR
-async function recognizeZoneFromSnapshot(zoneEl, rotate180, isTopZone, previewEl, debugCanvas) {
-// 遠離條碼側小幅內縮，確保不切到條碼線條
-const padTop = isTopZone ? 0.03 : 0.06;
-const padBot = isTopZone ? 0.06 : 0.03;
-const crop = getCropRect(zoneEl, padTop, padBot, 0.02);
+// MARK: - 1:1 等比例自動緊裁＋純灰階反相（無壓扁、無二值化）＋ OCR
+async function recognizeTextStrip(crop, rotate180, previewEl, debugCanvas) {
 if (!crop || !ocrWorker) return '';
 
-// 搭配大框拉高 OCR 輸入高度至 116px，保留細微筆畫（如 9、8、P）
-const targetH = 116;
-const targetW = Math.max(160, Math.min(680, Math.round((crop.sw / crop.sh) * targetH)));
+// 1. 保留原生解析度與 1:1 比例擷取文字帶（絕不壓縮寬度）
+const w = Math.max(60, Math.min(1280, Math.round(crop.sw)));
+const h = Math.max(24, Math.round((crop.sh / crop.sw) * w));
 
-rawCanvas.width = targetW;
-rawCanvas.height = targetH;
-const ctx = rawCanvas.getContext('2d', { willReadFrequently: true });
-ctx.save();
+rawCanvas.width = w;
+rawCanvas.height = h;
+const rawCtx = rawCanvas.getContext('2d', { willReadFrequently: true });
+rawCtx.save();
 if (rotate180) {
-ctx.translate(targetW, targetH);
-ctx.rotate(Math.PI);
+rawCtx.translate(w, h);
+rawCtx.rotate(Math.PI);
 }
-ctx.drawImage(snapCanvas, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, targetW, targetH);
-ctx.restore();
+rawCtx.drawImage(snapCanvas, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, w, h);
+rawCtx.restore();
 
-// 結果列顯示已翻正的原圖實拍條
-if (previewEl) {
-previewEl.width = targetW;
-previewEl.height = targetH;
-previewEl.getContext('2d').drawImage(rawCanvas, 0, 0);
-previewEl.classList.add('show');
-}
-
-// 1. 轉純灰階並依需求反相（完全不做 0/255 硬二值化）
-const imgData = ctx.getImageData(0, 0, targetW, targetH);
+// 2. 純灰階反相＋百分位溫和對比拉伸（不做 0/255 硬二值化）
+const imgData = rawCtx.getImageData(0, 0, w, h);
 const d = imgData.data;
-const totalPixels = targetW * targetH;
-const gray = new Uint8Array(totalPixels);
+const total = w * h;
+const gray = new Uint8Array(total);
 const hist = new Uint32Array(256);
 
 for (let i = 0, p = 0; i < d.length; i += 4, p++) {
@@ -1146,9 +1253,8 @@ gray[p] = g;
 hist[g]++;
 }
 
-// 2. 溫和百分位對比拉伸（黑字落在深灰~純黑，底色平滑提亮，保留所有中間灰階）
-const lowTarget = Math.floor(totalPixels * 0.015);
-const highTarget = Math.floor(totalPixels * (whiteClipPct / 100));
+const lowTarget = Math.floor(total * 0.012);
+const highTarget = Math.floor(total * (whiteClipPct / 100));
 let acc = 0, lowVal = 0, highVal = 255;
 for (let v = 0; v < 256; v++) {
 acc += hist[v];
@@ -1163,40 +1269,54 @@ if (acc >= highTarget) { highVal = v; break; }
 const span = Math.max(24, highVal - lowVal);
 const scale = 255 / span;
 
-// 順便計算四周邊緣平均亮度，用來填補外框白邊（避免人造邊界線被誤讀成 I/1）
-let borderSum = 0;
-let borderCnt = 0;
+grayCanvas.width = w;
+grayCanvas.height = h;
+const gCtx = grayCanvas.getContext('2d', { willReadFrequently: true });
+const gImg = gCtx.createImageData(w, h);
+const gd = gImg.data;
+const stretched = new Uint8Array(total);
 
-for (let y = 0; y < targetH; y++) {
-const rowOff = y * targetW;
-const isYEdge = (y < 2 || y >= targetH - 2);
-for (let x = 0; x < targetW; x++) {
-const p = rowOff + x;
+for (let p = 0; p < total; p++) {
 let out = Math.round((gray[p] - lowVal) * scale);
 if (out < 0) out = 0;
 else if (out > 255) out = 255;
-
+stretched[p] = out;
 const i = p << 2;
-d[i] = d[i + 1] = d[i + 2] = out;
-d[i + 3] = 255;
+gd[i] = gd[i + 1] = gd[i + 2] = out;
+gd[i + 3] = 255;
+}
+gCtx.putImageData(gImg, 0, 0);
 
-if (isYEdge || x < 2 || x >= targetW - 2) {
-borderSum += out;
-borderCnt++;
-}
-}
-}
-ctx.putImageData(imgData, 0, 0);
+// 3. 自動尋找實際字跡邊界（把多餘黑邊與可能殘留的條碼邊緣切乾淨）
+const bounds = findInkBounds(stretched, w, h);
 
-// 3. 加上與邊緣平順銜接的留白送入 OCR
-const padBg = Math.max(215, Math.min(255, Math.round(borderSum / Math.max(1, borderCnt))));
-const pad = 22;
-padCanvas.width = targetW + pad * 2;
-padCanvas.height = targetH + pad * 2;
+// 同步輸出放大清楚的「已翻正原圖實拍條」供目視核對
+if (previewEl) {
+const px = Math.max(0, bounds.x - 10);
+const py = Math.max(0, bounds.y - 6);
+const pw = Math.min(w - px, bounds.w + 20);
+const ph = Math.min(h - py, bounds.h + 12);
+previewEl.width = Math.max(40, pw);
+previewEl.height = Math.max(16, ph);
+previewEl.getContext('2d').drawImage(rawCanvas, px, py, pw, ph, 0, 0, previewEl.width, previewEl.height);
+previewEl.classList.add('show');
+}
+
+// 4. 以嚴格 1:1 比例縮放到 Tesseract 最佳字高（48px）＋ 充裕純白留白
+const ratio = OCR_TARGET_CHAR_H / Math.max(12, bounds.h);
+const outW = Math.max(40, Math.min(920, Math.round(bounds.w * ratio)));
+const outH = OCR_TARGET_CHAR_H;
+const padX = 28;
+const padY = 20;
+
+padCanvas.width = outW + padX * 2;
+padCanvas.height = outH + padY * 2;
 const pCtx = padCanvas.getContext('2d');
-pCtx.fillStyle = `rgb(${padBg},${padBg},${padBg})`;
+pCtx.fillStyle = '#ffffff';
 pCtx.fillRect(0, 0, padCanvas.width, padCanvas.height);
-pCtx.drawImage(rawCanvas, pad, pad);
+pCtx.imageSmoothingEnabled = true;
+pCtx.imageSmoothingQuality = 'high';
+pCtx.drawImage(grayCanvas, bounds.x, bounds.y, bounds.w, bounds.h, padX, padY, outW, outH);
 
 if (debugPanel.classList.contains('show') && debugCanvas) {
 debugCanvas.width = padCanvas.width;
@@ -1206,6 +1326,87 @@ debugCanvas.getContext('2d').drawImage(padCanvas, 0, 0);
 
 const { data } = await ocrWorker.recognize(padCanvas);
 return sanitize(data.text);
+}
+
+// 自動找出純字跡包圍框（同時避開頂部 22% 若有條碼邊緣殘留）
+function findInkBounds(stretched, w, h) {
+const inkThresh = 175;
+const rowInk = new Uint16Array(h);
+const rowValid = new Uint8Array(h);
+
+for (let y = 0; y < h; y++) {
+const off = y * w;
+let cnt = 0;
+let flips = 0;
+let prevDark = stretched[off] < inkThresh ? 1 : 0;
+for (let x = 0; x < w; x++) {
+const dark = stretched[off + x] < inkThresh ? 1 : 0;
+if (dark) cnt++;
+if (dark !== prevDark) flips++;
+prevDark = dark;
+}
+rowInk[y] = cnt;
+// 翻正後面向條碼側都在上方（y < 22%），若出現條碼特徵（高頻線或整排黑邊）直接剔除
+const isBarcodeEdge = (y < h * 0.22) && (flips >= 38 || cnt > w * 0.55);
+if (!isBarcodeEdge && cnt >= Math.max(3, Math.floor(w * 0.015)) && cnt < w * 0.70) {
+rowValid[y] = 1;
+}
+}
+
+// 找出最主要、連續的文字橫帶（容許 3px 小斷裂）
+for (let y = 2; y < h - 2; y++) {
+if (!rowValid[y] && (rowValid[y - 1] || rowValid[y - 2]) && (rowValid[y + 1] || rowValid[y + 2])) {
+rowValid[y] = 1;
+}
+}
+
+let bestStart = 0, bestEnd = h, bestScore = -1;
+let curStart = -1, curScore = 0;
+for (let y = 0; y <= h; y++) {
+const on = y < h ? rowValid[y] === 1 : false;
+if (on) {
+if (curStart === -1) { curStart = y; curScore = 0; }
+curScore += rowInk[y];
+} else if (curStart !== -1) {
+const bandH = y - curStart;
+if (bandH >= Math.max(8, h * 0.16) && curScore > bestScore) {
+bestScore = curScore;
+bestStart = curStart;
+bestEnd = y;
+}
+curStart = -1;
+}
+}
+
+if (bestScore < 0) {
+return { x: 0, y: 0, w, h };
+}
+
+// 在該文字橫帶內尋找左右文字邊界
+const bandH = bestEnd - bestStart;
+const minColInk = Math.max(2, Math.floor(bandH * 0.10));
+let minX = w, maxX = 0;
+
+for (let x = 0; x < w; x++) {
+let cnt = 0;
+for (let y = bestStart; y < bestEnd; y++) {
+if (stretched[y * w + x] < inkThresh) cnt++;
+}
+if (cnt >= minColInk) {
+if (x < minX) minX = x;
+if (x > maxX) maxX = x;
+}
+}
+
+if (maxX <= minX + 12) {
+return { x: 0, y: bestStart, w, h: bandH };
+}
+
+const bx = Math.max(0, minX - 4);
+const by = Math.max(0, bestStart - 3);
+const bw = Math.min(w - bx, (maxX - minX + 1) + 8);
+const bh = Math.min(h - by, bandH + 6);
+return { x: bx, y: by, w: bw, h: bh };
 }
 
 // MARK: - 主掃描迴圈
@@ -1222,20 +1423,33 @@ await sleep(70);
 continue;
 }
 
-// 階段一：尚未鎖定條碼 → 必須連續 3 幀相同才鎖定
+const frameRect = getScanFrameRect();
+if (!frameRect) {
+await sleep(70);
+continue;
+}
+
+// 每幀先自動追蹤條碼塊上下位置，實現大容錯對位
+const zones = locateZonesInFrame(frameRect);
+updateTrackOverlay(zones);
+
+// 階段一：條碼需連續 3 幀相同才鎖定
 if (!lockedBarcode) {
-const barcode = await decodeBarcodeFromSnapshot();
+const midCrop = subRect(frameRect, Math.max(0, zones.midStart - 0.04), Math.min(1, zones.midEnd + 0.04), 0);
+let barcode = await decodeBarcodeFromCrop(midCrop);
+if (!barcode && !zones.found) {
+barcode = await decodeBarcodeFromCrop(frameRect);
+}
 if (myEpoch !== scanEpoch || isFrozen) continue;
 
 if (!barcode) {
 bcMissCount++;
-// 連續超過 4 幀都沒讀到才清空計數（容許極短暫手抖，但不同碼一定馬上歸零）
 if (bcMissCount >= 4 && bcStreak > 0) {
 bcCandidate = '';
 bcStreak = 0;
-zoneMid.classList.remove('locking', 'locked');
+trackMid.classList.remove('locking', 'locked');
 setBarcodeRow('', 'idle', 0);
-setVerdict('', '對準標籤（條碼連讀 3 幀鎖定）');
+setVerdict('', '將標籤放進虛線框內（會自動追蹤）');
 }
 await sleep(45);
 continue;
@@ -1250,28 +1464,37 @@ bcStreak = 1;
 }
 
 if (bcStreak < BARCODE_LOCK_TARGET) {
-zoneMid.classList.add('locking');
-zoneMid.classList.remove('locked');
+trackMid.classList.add('locking');
+trackMid.classList.remove('locked');
 setBarcodeRow(bcCandidate, 'locking', bcStreak);
-setVerdict('checking', `條碼校驗中 (${bcStreak}/${BARCODE_LOCK_TARGET})，請穩住鏡頭...`);
+setVerdict('checking', `條碼校驗中 (${bcStreak}/${BARCODE_LOCK_TARGET})，請穩住...`);
 await sleep(35);
 continue;
 }
 
-// 達成連續 3 幀一致 → 正式鎖定基準條碼！
 lockedBarcode = bcCandidate;
-zoneMid.classList.remove('locking');
-zoneMid.classList.add('locked');
+trackMid.classList.remove('locking');
+trackMid.classList.add('locked');
 setBarcodeRow(lockedBarcode, 'locked', BARCODE_LOCK_TARGET);
-setVerdict('checking', '🔒 條碼已鎖定 (3/3)，純灰階核對上下文字中...');
+setVerdict('checking', '🔒 條碼已鎖定 (3/3)，1:1 灰階核對上下字中...');
 playTone('lock');
 }
 
-// 階段二：基準條碼已鎖定 → 使用當下最新一幀同步核對上下純灰階反相文字
-const topText = await recognizeZoneFromSnapshot(zoneTop, true, true, previewTop, dbgTop);
+// 確認上下文字區沒有被手偏出虛線框外
+const topCrop = subRect(frameRect, zones.topStart, zones.topEnd, 0.01);
+const botCrop = subRect(frameRect, zones.botStart, zones.botEnd, 0.01);
+
+if (!topCrop || !botCrop) {
+setVerdict('checking', '⚠️ 標籤偏太靠邊緣，請稍微置中');
+await sleep(80);
+continue;
+}
+
+// 階段二：同步以 1:1 灰階反相辨識上下兩排
+const topText = await recognizeTextStrip(topCrop, true, previewTop, dbgTop);
 if (myEpoch !== scanEpoch || isFrozen) continue;
 
-const botText = await recognizeZoneFromSnapshot(zoneBot, false, false, previewBot, dbgBot);
+const botText = await recognizeTextStrip(botCrop, false, previewBot, dbgBot);
 if (myEpoch !== scanEpoch || isFrozen) continue;
 
 lastSnapshotData = { barcode: lockedBarcode, top: topText, bot: botText };
@@ -1282,18 +1505,16 @@ const botSane = botText.length > 0 && Math.abs(botText.length - lockedBarcode.le
 const topState = !topSane ? 'checking' : (topText === lockedBarcode ? 'pass' : 'fail');
 const botState = !botSane ? 'checking' : (botText === lockedBarcode ? 'pass' : 'fail');
 
-applyZoneClass(zoneTop, topState);
-applyZoneClass(zoneBot, botState);
-setTextRow(rowTop, valTop, tagTop, topText, lockedBarcode, topState, '灰階辨識中...');
-setTextRow(rowBot, valBot, tagBot, botText, lockedBarcode, botState, '灰階辨識中...');
+applyZoneClass(trackTop, topState);
+applyZoneClass(trackBot, botState);
+setTextRow(rowTop, valTop, tagTop, topText, lockedBarcode, topState, '辨識中...');
+setTextRow(rowBot, valBot, tagBot, botText, lockedBarcode, botState, '辨識中...');
 
-// 1. 上下皆與已鎖定條碼完全一致 → 立即自動定格為「合格」
 if (topState === 'pass' && botState === 'pass') {
 freezeResult('pass', lockedBarcode, topText, botText, 'pass', 'pass', true);
 continue;
 }
 
-// 2. 上下皆有完整長度但至少一邊不符 → 連測兩幀同結果即自動定格「異常」
 if (topSane && botSane && (topState === 'fail' || botState === 'fail')) {
 const sig = topText + '|' + botText;
 if (sig === lastFailSignature) {
