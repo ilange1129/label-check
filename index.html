@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-<title>條碼與雙向文字即時核對 v6</title>
+<title>條碼與雙向文字即時核對 v7</title>
 <!-- 工業級 1D 條碼引擎 ZXing -->
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
-<!-- 離線 OCR 引擎 -->
+<!-- 離線 OCR 引擎（搭配幾何字形引擎雙重校驗） -->
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <style>
 * {
@@ -38,7 +38,7 @@ height: 100%;
 #camera-stage {
 position: relative;
 flex: 1.3;
-min-height: 45%;
+min-height: 44%;
 background: #000;
 overflow: hidden;
 }
@@ -82,7 +82,7 @@ transition: width 0.15s ease;
 width: 74%;
 }
 
-/* 動態自動追蹤框（上下＋左右皆自動貼合條碼與文字區） */
+/* 動態自動追蹤框 */
 .track-box {
 position: absolute;
 left: 4%;
@@ -294,28 +294,36 @@ border: 1px solid #2b323e;
 .diff-pass { color: #4ade80; }
 .diff-err { background: #ff3b30; color: #ffe600; padding: 0 2px; border-radius: 3px; }
 
-/* 灰階除錯面板 */
+/* 灰階與切割除錯面板 */
 #debug-panel {
 display: none;
 background: #0b0d11;
 border: 1px solid #303642;
 border-radius: 8px;
 padding: 6px;
-font-size: 12px;
+font-size: 11px;
 }
 #debug-panel.show { display: block; }
 .debug-canvases {
 display: grid;
 grid-template-columns: 1fr 1fr;
 gap: 6px;
-margin-bottom: 6px;
+margin-bottom: 4px;
 }
 .debug-canvases canvas {
 width: 100%;
-height: 30px;
+height: 32px;
 object-fit: contain;
 background: #fff;
 border-radius: 4px;
+}
+#dbg-info {
+font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+font-size: 10px;
+color: #9aa4b2;
+margin-bottom: 5px;
+line-height: 1.4;
+white-space: pre-wrap;
 }
 .debug-row {
 display: flex;
@@ -497,6 +505,7 @@ max-width: 340px;
 <canvas id="dbg-top"></canvas>
 <canvas id="dbg-bot"></canvas>
 </div>
+<div id="dbg-info">開啟後將顯示逐字切割綠框與幾何/OCR對照</div>
 <div class="debug-row">
 <span>底色去灰：<strong id="pct-val">24%</strong></span>
 <div style="display:flex; gap:5px;">
@@ -516,13 +525,13 @@ max-width: 340px;
 
 <!-- 啟動畫面 -->
 <div id="start-overlay">
-<h1>標籤條碼即時核對 v6</h1>
+<h1>標籤條碼即時核對 v7</h1>
 <div id="line-warn">
 偵測到 <strong>LINE 內建瀏覽器</strong>，請點右下角改用 <strong>Safari / Chrome</strong> 開啟。
 </div>
 <p id="start-desc">
-已加入<strong>條碼左右邊界鎖定、邊緣黑塊自動剔除</strong>與<strong>水平動態去光暈</strong>，<br />
-消除桌面反相造成的幽靈字元（B/J）並提升下排辨識率。
+已升級為<strong>逐字獨立切割＋1:1 字形幾何檢核</strong>：<br />
+專門強化分辨<strong>瘦 0 vs 胖 O</strong>、<strong>平頭 5 vs 圓弧 S</strong> 與 <strong>9 vs 0</strong>，並杜絕多讀幻覺字。
 </p>
 <button type="button" id="start-btn">啟動鏡頭與辨識引擎</button>
 </div>
@@ -531,6 +540,15 @@ max-width: 340px;
 (() => {
 const BARCODE_LOCK_TARGET = 3;
 const OCR_TARGET_CHAR_H = 48;
+const CHARSET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const PATCH_SIZE = 32;
+const PATCH_CHAR_H = 28;
+
+// Tesseract 常見混淆字組（遇到這些差異時，優先交由幾何字形引擎裁決）
+const CONFUSABLE_PAIRS = new Set([
+'0O', 'O0', '5S', 'S5', '8B', 'B8', '1I', 'I1',
+'90', '09', '2Z', 'Z2', '6G', 'G6', '0D', 'D0', 'OQ', 'QO'
+]);
 
 // DOM 參照
 const video = document.getElementById('video');
@@ -571,6 +589,7 @@ const debugBtn = document.getElementById('debug-btn');
 const debugPanel = document.getElementById('debug-panel');
 const dbgTop = document.getElementById('dbg-top');
 const dbgBot = document.getElementById('dbg-bot');
+const dbgInfo = document.getElementById('dbg-info');
 const pctVal = document.getElementById('pct-val');
 const pctMore = document.getElementById('pct-more');
 const pctLess = document.getElementById('pct-less');
@@ -592,12 +611,23 @@ let zxingReader = null;
 let videoTrack = null;
 let audioCtx = null;
 
+// 字形模板庫與自校準幾何基準
+let fontTemplates = [];
+let charExpectedAR = {};
+let geoRef = {
+ar0: 0.56,
+arO: 0.78,
+mid0O: 0.67,
+mid5S: 0.35,
+mid90: 0.15
+};
+
 let isRunning = false;
 let isFrozen = false;
 let scanEpoch = 0;
 
 let invertMode = true;
-let bgCutoffPct = 24; // 低於最大筆畫深度 24% 的雜訊／灰霧抹成純白，保留字體灰階邊緣
+let bgCutoffPct = 24;
 let torchOn = false;
 let zoomSteps = [];
 let zoomIndex = 0;
@@ -613,6 +643,8 @@ let lockedBarcode = '';
 let failStreak = 0;
 let lastFailSignature = '';
 let lastSnapshotData = { barcode: '', top: '', bot: '' };
+let dbgTopSummary = '';
+let dbgBotSummary = '';
 
 // 背景重用畫布
 const snapCanvas = document.createElement('canvas');
@@ -622,6 +654,186 @@ const bcPadCanvas = document.createElement('canvas');
 const rawCanvas = document.createElement('canvas');
 const grayCanvas = document.createElement('canvas');
 const padCanvas = document.createElement('canvas');
+const glyphCanvas = document.createElement('canvas');
+glyphCanvas.width = PATCH_SIZE;
+glyphCanvas.height = PATCH_SIZE;
+const featCanvas = document.createElement('canvas');
+featCanvas.width = 20;
+featCanvas.height = 28;
+
+// MARK: - 建立 1:1 比例 sans-serif 模板庫 + 自校準幾何特徵基準（不需網路、約 20ms）
+function buildFontTemplates() {
+fontTemplates = [];
+charExpectedAR = {};
+const arSums = {};
+const arCnts = {};
+
+const tmp = document.createElement('canvas');
+tmp.width = 110;
+tmp.height = 110;
+const tCtx = tmp.getContext('2d', { willReadFrequently: true });
+
+// 使用無襯線標準字型（0 無斜線且偏瘦，O 偏胖，與標籤印刷一致）
+const fonts = [
+'500 64px "Helvetica Neue", Helvetica, Arial, sans-serif',
+'600 64px Arial, "Helvetica Neue", Helvetica, sans-serif'
+];
+
+let feat5Sum = 0, feat5Cnt = 0;
+let featSSum = 0, featSCnt = 0;
+let feat9Sum = 0, feat9Cnt = 0;
+let feat0Sum = 0, feat0Cnt = 0;
+
+for (const font of fonts) {
+for (const ch of CHARSET) {
+tCtx.fillStyle = '#ffffff';
+tCtx.fillRect(0, 0, tmp.width, tmp.height);
+tCtx.fillStyle = '#000000';
+tCtx.font = font;
+tCtx.textAlign = 'center';
+tCtx.textBaseline = 'middle';
+tCtx.fillText(ch, tmp.width / 2, tmp.height / 2 + 2);
+
+const img = tCtx.getImageData(0, 0, tmp.width, tmp.height).data;
+let x1 = tmp.width, x2 = -1, y1 = tmp.height, y2 = -1;
+for (let y = 0; y < tmp.height; y++) {
+for (let x = 0; x < tmp.width; x++) {
+const lum = img[(y * tmp.width + x) * 4];
+if (lum < 210) {
+if (x < x1) x1 = x;
+if (x > x2) x2 = x;
+if (y < y1) y1 = y;
+if (y > y2) y2 = y;
+}
+}
+}
+if (x2 <= x1 || y2 <= y1) continue;
+
+const box = { x1, y1, x2, y2, w: x2 - x1 + 1, h: y2 - y1 + 1 };
+const ar = box.w / box.h;
+const vec = makeAspectNormalizedVector(tmp, box, 0);
+fontTemplates.push({ ch, ar, vec });
+
+arSums[ch] = (arSums[ch] || 0) + ar;
+arCnts[ch] = (arCnts[ch] || 0) + 1;
+
+if (ch === '5') { feat5Sum += compute5vsSFeature(tmp, box); feat5Cnt++; }
+if (ch === 'S') { featSSum += compute5vsSFeature(tmp, box); featSCnt++; }
+if (ch === '9') { feat9Sum += compute9vs0Feature(tmp, box); feat9Cnt++; }
+if (ch === '0') { feat0Sum += compute9vs0Feature(tmp, box); feat0Cnt++; }
+}
+}
+
+for (const ch of CHARSET) {
+if (arCnts[ch]) charExpectedAR[ch] = arSums[ch] / arCnts[ch];
+}
+
+const ar0 = charExpectedAR['0'] || 0.56;
+const arO = charExpectedAR['O'] || 0.78;
+const f5 = feat5Cnt ? feat5Sum / feat5Cnt : 0.9;
+const fS = featSCnt ? featSSum / featSCnt : -0.3;
+const f9 = feat9Cnt ? feat9Sum / feat9Cnt : 0.4;
+const f0 = feat0Cnt ? feat0Sum / feat0Cnt : -0.3;
+
+geoRef = {
+ar0,
+arO,
+// 偏向稍留餘裕：瘦 0 到胖 O 的中線
+mid0O: ar0 + (arO - ar0) * 0.52,
+mid5S: (f5 + fS) / 2,
+mid90: (f9 + f0) / 2
+};
+}
+
+// 將單字以 1:1 真實寬高比置中貼入 32x32 並轉為零均值單位向量（用於快速 NCC）
+function makeAspectNormalizedVector(srcCanvas, box, dxShift) {
+const ctx = glyphCanvas.getContext('2d', { willReadFrequently: true });
+ctx.fillStyle = '#ffffff';
+ctx.fillRect(0, 0, PATCH_SIZE, PATCH_SIZE);
+ctx.imageSmoothingEnabled = true;
+ctx.imageSmoothingQuality = 'high';
+
+const ar = box.w / Math.max(1, box.h);
+const drawH = PATCH_CHAR_H;
+const drawW = Math.min(PATCH_SIZE - 2, Math.max(3, Math.round(drawH * ar)));
+const ox = Math.round((PATCH_SIZE - drawW) / 2) + dxShift;
+const oy = Math.round((PATCH_SIZE - drawH) / 2);
+
+ctx.drawImage(srcCanvas, box.x1, box.y1, box.w, box.h, ox, oy, drawW, drawH);
+const d = ctx.getImageData(0, 0, PATCH_SIZE, PATCH_SIZE).data;
+const n = PATCH_SIZE * PATCH_SIZE;
+const vec = new Float32Array(n);
+
+let sum = 0;
+for (let i = 0, p = 0; p < n; i += 4, p++) {
+const ink = (255 - d[i]) / 255;
+vec[p] = ink;
+sum += ink;
+}
+const mean = sum / n;
+let sq = 0;
+for (let p = 0; p < n; p++) {
+const v = vec[p] - mean;
+vec[p] = v;
+sq += v * v;
+}
+const invNorm = sq > 1e-6 ? 1 / Math.sqrt(sq) : 0;
+for (let p = 0; p < n; p++) vec[p] *= invNorm;
+return vec;
+}
+
+function dotProduct(a, b) {
+let s = 0;
+for (let i = 0; i < a.length; i++) s += a[i] * b[i];
+return s;
+}
+
+// 結構特徵：取得單字正規化至 20x28 後指定區域的平均墨水濃度
+function getFeatureGrid(srcCanvas, box) {
+const ctx = featCanvas.getContext('2d', { willReadFrequently: true });
+ctx.fillStyle = '#ffffff';
+ctx.fillRect(0, 0, 20, 28);
+ctx.drawImage(srcCanvas, box.x1, box.y1, box.w, box.h, 0, 0, 20, 28);
+const d = ctx.getImageData(0, 0, 20, 28).data;
+const grid = new Float32Array(20 * 28);
+for (let i = 0, p = 0; p < grid.length; i += 4, p++) {
+grid[p] = (255 - d[i]) / 255;
+}
+return grid;
+}
+
+function regionMean(grid, x0, x1, y0, y1) {
+const ix0 = Math.max(0, Math.floor(x0 * 20));
+const ix1 = Math.min(20, Math.ceil(x1 * 20));
+const iy0 = Math.max(0, Math.floor(y0 * 28));
+const iy1 = Math.min(28, Math.ceil(y1 * 28));
+let sum = 0, cnt = 0;
+for (let y = iy0; y < iy1; y++) {
+const off = y * 20;
+for (let x = ix0; x < ix1; x++) {
+sum += grid[off + x];
+cnt++;
+}
+}
+return cnt > 0 ? sum / cnt : 0;
+}
+
+// 5 vs S 幾何特徵：5 頂部右端實心平橫線 + 左上直角 + 右上中段全白；S 則相反
+function compute5vsSFeature(srcCanvas, box) {
+const g = getFeatureGrid(srcCanvas, box);
+const topRightBar = regionMean(g, 0.65, 0.95, 0.00, 0.16);
+const upperRightCurve = regionMean(g, 0.72, 1.00, 0.20, 0.37);
+const topLeftCorner = regionMean(g, 0.05, 0.25, 0.00, 0.16);
+return (topRightBar - upperRightCurve) + 0.75 * topLeftCorner;
+}
+
+// 9 vs 0 幾何特徵：9 正中央有橫筆畫且左下開口留白；0 正中央全白且左下實心
+function compute9vs0Feature(srcCanvas, box) {
+const g = getFeatureGrid(srcCanvas, box);
+const centerBar = regionMean(g, 0.32, 0.68, 0.44, 0.64);
+const lowerLeftWall = regionMean(g, 0.00, 0.24, 0.60, 0.78);
+return centerBar - lowerLeftWall;
+}
 
 // MARK: - 提示音與震動
 function initAudio() {
@@ -702,6 +914,7 @@ throw new Error('辨識引擎尚未載入完成，請確認網路後重整頁面
 }
 
 initZXing();
+buildFontTemplates();
 
 startDesc.textContent = '正在啟動後置高畫質鏡頭...';
 const stream = await navigator.mediaDevices.getUserMedia({
@@ -869,6 +1082,9 @@ lockedBarcode = '';
 failStreak = 0;
 lastFailSignature = '';
 lastSnapshotData = { barcode: '', top: '', bot: '' };
+dbgTopSummary = '';
+dbgBotSummary = '';
+dbgInfo.textContent = '等待條碼鎖定後顯示逐字幾何與 OCR 對照';
 
 freezeCanvas.style.display = 'none';
 frozenPill.classList.remove('show');
@@ -986,7 +1202,7 @@ if (sw < 40 || sh < 40) return null;
 return { sx, sy, sw, sh };
 }
 
-// MARK: - 自動追蹤條碼的「上下位置＋左右邊界」（隔絕外部白桌面）
+// MARK: - 自動追蹤條碼上下位置與左右邊界
 function locateZonesInFrame(frameRect) {
 const lw = 320;
 const lh = Math.max(120, Math.round((frameRect.sh / frameRect.sw) * lw));
@@ -1084,7 +1300,6 @@ const midY = lh * 0.5;
 runs.sort((a, b) => Math.abs(a.center - midY) - Math.abs(b.center - midY));
 const best = runs[0];
 
-// 追蹤條碼的實際左右線條邊界（文字一定嚴格落在條碼線條寬度內，徹底隔絕左右白桌面）
 const barPxH = best.end - best.start;
 const yA = best.start + Math.floor(barPxH * 0.20);
 const yB = Math.max(yA + 1, best.end - Math.floor(barPxH * 0.20));
@@ -1106,7 +1321,6 @@ if (st === 0 && colLum[x] > 145) { st = 1; flipMap[x] = 1; }
 else if (st === 1 && colLum[x] < 110) { st = 0; flipMap[x] = 1; }
 }
 
-// 計算每個 X 周圍 20px 內的條碼線條密度
 const activeCol = new Uint8Array(lw);
 const winR = 10;
 for (let x = 0; x < lw; x++) {
@@ -1117,7 +1331,6 @@ for (let k = a; k <= b; k++) c += flipMap[k];
 if (c >= 2) activeCol[x] = 1;
 }
 
-// 合併條碼寬空白並找主條碼水平範圍
 const xRuns = [];
 let xs = -1;
 let gapCnt = 0;
@@ -1147,10 +1360,8 @@ let midXEnd = 0.99;
 if (xRuns.length > 0) {
 xRuns.sort((a, b) => b.width - a.width);
 const bx = xRuns[0];
-// 上下文字框：嚴格貼齊條碼最左線到最右線（不超出黑色標籤邊緣）
 textXStart = Math.max(0.02, Math.min(0.40, (bx.start + 3) / lw));
 textXEnd = Math.min(0.98, Math.max(0.60, (bx.end - 3) / lw));
-// 條碼解碼框：往外留 7% 白邊（Quiet Zone）給 ZXing 解碼
 midXStart = Math.max(0.0, textXStart - 0.07);
 midXEnd = Math.min(1.0, textXEnd + 0.07);
 }
@@ -1159,9 +1370,8 @@ const midStart = best.start / lh;
 const midEnd = best.end / lh;
 const barH = midEnd - midStart;
 
-// 稍微收緊上下字區高度（barH * 0.56），避免下排框壓到標籤底邊外的白桌面
-const gap = Math.max(0.014, barH * 0.07);
-const textSpan = Math.min(0.27, Math.max(0.13, barH * 0.56));
+const gap = Math.max(0.013, barH * 0.06);
+const textSpan = Math.min(0.29, Math.max(0.14, barH * 0.60));
 
 const topEnd = Math.max(0, midStart - gap);
 const topStart = Math.max(0, topEnd - textSpan);
@@ -1305,8 +1515,233 @@ if (code) return code;
 return '';
 }
 
-// MARK: - 水平動態去光暈（純灰階反相）＋ 邊緣黑塊自動剔除 ＋ 1:1 等比例 OCR
-async function recognizeTextStrip(crop, rotate180, previewEl, debugCanvas) {
+// MARK: - 逐字切割 + 1:1 比例字形比對 + 幾何特徵裁決（核心升級）
+function segmentGlyphs(stretched, w, h, bounds) {
+const bx = bounds.x;
+const by = bounds.y;
+const bw = bounds.w;
+const bh = bounds.h;
+if (bw < 12 || bh < 10) return [];
+
+const colInk = new Float32Array(bw);
+const colDark = new Uint16Array(bw);
+for (let x = 0; x < bw; x++) {
+let sum = 0;
+let dark = 0;
+for (let y = 0; y < bh; y++) {
+const v = stretched[(by + y) * w + (bx + x)];
+if (v < 215) sum += (255 - v);
+if (v < 195) dark++;
+}
+colInk[x] = sum;
+colDark[x] = dark;
+}
+
+// 找出水平獨立字元區段
+const minColDark = Math.max(1, Math.floor(bh * 0.04));
+const rawRuns = [];
+let rs = -1;
+for (let x = 0; x <= bw; x++) {
+const active = x < bw && (colDark[x] >= minColDark || colInk[x] >= 220);
+if (active && rs === -1) {
+rs = x;
+} else if (!active && rs !== -1) {
+if (x - rs >= 2) rawRuns.push({ s: rs, e: x - 1 });
+rs = -1;
+}
+}
+
+// 若因微反光造成相鄰兩字輕微黏連（寬度超過字高 1.16 倍），沿最淺谷底切開
+const splitRuns = [];
+const queue = rawRuns.slice();
+while (queue.length > 0) {
+const run = queue.shift();
+const rw = run.e - run.s + 1;
+if (rw > bh * 1.16) {
+const lo = run.s + Math.floor(rw * 0.28);
+const hi = run.e - Math.floor(rw * 0.28);
+let minIdx = -1, minVal = Infinity, peakVal = 0;
+for (let x = run.s; x <= run.e; x++) {
+if (colInk[x] > peakVal) peakVal = colInk[x];
+}
+for (let x = lo; x <= hi; x++) {
+if (colInk[x] < minVal) {
+minVal = colInk[x];
+minIdx = x;
+}
+}
+if (minIdx > run.s + 2 && minIdx < run.e - 2 && minVal < peakVal * 0.55) {
+queue.unshift({ s: minIdx + 1, e: run.e });
+queue.unshift({ s: run.s, e: minIdx - 1 });
+continue;
+}
+}
+splitRuns.push(run);
+}
+
+// 每顆字獨立緊裁上下左右邊界（自然抵消輕微斜拍偏移）
+const glyphs = [];
+for (const run of splitRuns) {
+const gx1 = bx + run.s;
+const gx2 = bx + run.e;
+let y1 = by + bh, y2 = by - 1;
+for (let y = by; y < by + bh; y++) {
+const off = y * w;
+for (let x = gx1; x <= gx2; x++) {
+if (stretched[off + x] < 190) {
+if (y < y1) y1 = y;
+if (y > y2) y2 = y;
+break;
+}
+}
+}
+if (y2 <= y1) continue;
+const gh = y2 - y1 + 1;
+if (gh < bh * 0.52) continue; // 濾除零星灰塵雜點
+
+let tx1 = gx2, tx2 = gx1;
+for (let x = gx1; x <= gx2; x++) {
+for (let y = y1; y <= y2; y++) {
+if (stretched[y * w + x] < 190) {
+if (x < tx1) tx1 = x;
+if (x > tx2) tx2 = x;
+break;
+}
+}
+}
+const gw = tx2 - tx1 + 1;
+if (gw < 3) continue;
+
+glyphs.push({ x1: tx1, y1, x2: tx2, y2, w: gw, h: gh, ar: gw / gh });
+}
+
+return glyphs;
+}
+
+function classifyGlyphsWithGeometry(glyphs) {
+if (!glyphs || glyphs.length === 0 || fontTemplates.length === 0) {
+return { text: '', details: [], avgScore: 0 };
+}
+
+// 第一輪：每顆字做 1:1 真實比例 NCC 模板比對（含 ±1px 微移容錯）
+const results = glyphs.map((box) => {
+const vecs = [
+makeAspectNormalizedVector(grayCanvas, box, 0),
+makeAspectNormalizedVector(grayCanvas, box, -1),
+makeAspectNormalizedVector(grayCanvas, box, 1)
+];
+
+const bestPerChar = {};
+for (const tmpl of fontTemplates) {
+let s = dotProduct(vecs[0], tmpl.vec);
+const sL = dotProduct(vecs[1], tmpl.vec);
+const sR = dotProduct(vecs[2], tmpl.vec);
+if (sL > s) s = sL;
+if (sR > s) s = sR;
+if (bestPerChar[tmpl.ch] === undefined || s > bestPerChar[tmpl.ch]) {
+bestPerChar[tmpl.ch] = s;
+}
+}
+
+const ranked = Object.entries(bestPerChar).sort((a, b) => b[1] - a[1]);
+return {
+box,
+ch: ranked[0][0],
+score: ranked[0][1],
+secondCh: ranked[1][0],
+secondScore: ranked[1][1],
+scores: bestPerChar
+};
+});
+
+// 計算同排文字的「水平拉伸係數」（利用非 0/O/1/I 的明確字母自動抵消透視斜拍）
+const stretchSamples = [];
+for (const r of results) {
+if (r.score >= 0.72 && !'0O1I'.includes(r.ch) && charExpectedAR[r.ch]) {
+stretchSamples.push(r.box.ar / charExpectedAR[r.ch]);
+}
+}
+let lineStretch = 1.0;
+if (stretchSamples.length >= 2) {
+stretchSamples.sort((a, b) => a - b);
+const med = stretchSamples[Math.floor(stretchSamples.length / 2)];
+lineStretch = Math.max(0.82, Math.min(1.22, med));
+}
+
+// 第二輪：針對三大容易誤判字組進行獨立幾何特徵裁決
+let scoreSum = 0;
+for (const r of results) {
+const s0 = r.scores['0'] || -1;
+const sO = r.scores['O'] || -1;
+const s5 = r.scores['5'] || -1;
+const sS = r.scores['S'] || -1;
+const s9 = r.scores['9'] || -1;
+
+// 1) 瘦 0 vs 胖 O（透過同排校準後的真實寬高比判定）
+if ((r.ch === '0' || r.ch === 'O') && Math.max(s0, sO) - Math.min(s0, sO) < 0.25) {
+const normAR = r.box.ar / lineStretch;
+r.normAR = normAR;
+r.ch = normAR < geoRef.mid0O ? '0' : 'O';
+r.score = Math.max(r.score, r.scores[r.ch] || r.score);
+}
+
+// 2) 平頭 5 vs 圓弧 S（左上直角 + 頂右平線 + 右上中段留白）
+if ((r.ch === '5' || r.ch === 'S') && Math.max(s5, sS) - Math.min(s5, sS) < 0.25) {
+const f5s = compute5vsSFeature(grayCanvas, r.box);
+r.ch = f5s >= geoRef.mid5S ? '5' : 'S';
+r.score = Math.max(r.score, r.scores[r.ch] || r.score);
+}
+
+// 3) 9 vs 0（正中橫筆畫 + 左下開口留白）
+if ((r.ch === '9' || r.ch === '0') && Math.min(s9, s0) > 0.55 && Math.abs(s9 - s0) < 0.16) {
+const f90 = compute9vs0Feature(grayCanvas, r.box);
+r.ch = f90 >= geoRef.mid90 ? '9' : '0';
+r.score = Math.max(r.score, r.scores[r.ch] || r.score);
+}
+
+scoreSum += r.score;
+}
+
+return {
+text: results.map(r => r.ch).join(''),
+details: results,
+avgScore: scoreSum / results.length
+};
+}
+
+function fuseShapeAndTesseract(shapeRes, tessText) {
+const sText = shapeRes.text;
+const details = shapeRes.details;
+
+if (!sText) return tessText;
+if (!tessText) return shapeRes.avgScore >= 0.62 ? sText : '';
+
+// 若 Tesseract 憑空多生出字元（像 MGO005 變 10 碼）或漏字，以實際切割出的字形結果為準
+if (tessText.length !== sText.length) {
+return shapeRes.avgScore >= 0.64 ? sText : tessText;
+}
+
+// 兩邊字數相同：逐字融合，混淆字組強制以幾何字形裁決為準
+let out = '';
+for (let i = 0; i < sText.length; i++) {
+const sc = sText[i];
+const tc = tessText[i];
+if (sc === tc) {
+out += sc;
+} else if (CONFUSABLE_PAIRS.has(sc + tc)) {
+out += sc;
+} else {
+const d = details[i];
+const tessNcc = d.scores[tc] !== undefined ? d.scores[tc] : -1;
+// 若幾何字形本身信心足夠高或明顯領先，採信幾何字形，否則交由 Tesseract
+out += (d.score >= 0.72 || d.score - tessNcc >= 0.08) ? sc : tc;
+}
+}
+return out;
+}
+
+// MARK: - 文字條預處理（水平動態去光暈 + 逐字幾何 + Tesseract 雙引擎）
+async function recognizeTextStrip(crop, rotate180, isTop, previewEl, debugCanvas) {
 if (!crop || !ocrWorker) return '';
 
 const w = Math.max(60, Math.min(1280, Math.round(crop.sw)));
@@ -1323,7 +1758,7 @@ rawCtx.rotate(Math.PI);
 rawCtx.drawImage(snapCanvas, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, w, h);
 rawCtx.restore();
 
-// 1. 轉灰階並反相（底色偏亮、字跡偏暗）
+// 1. 灰階反相
 const imgData = rawCtx.getImageData(0, 0, w, h);
 const d = imgData.data;
 const total = w * h;
@@ -1333,18 +1768,15 @@ const lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
 gray[p] = invertMode ? (255 - lum) : lum;
 }
 
-// 2. 水平逐欄估算局部底色（85% 分位數）＋ 平滑濾波（完全消除左右金屬反光灰霧）
+// 2. 水平逐欄動態去光暈
 const rawBg = new Float32Array(w);
 const colHist = new Uint16Array(256);
 const bgRank = Math.max(1, Math.floor(h * 0.85));
 
 for (let x = 0; x < w; x++) {
 colHist.fill(0);
-for (let y = 0; y < h; y++) {
-colHist[gray[y * w + x]]++;
-}
-let acc = 0;
-let val = 255;
+for (let y = 0; y < h; y++) colHist[gray[y * w + x]]++;
+let acc = 0, val = 255;
 for (let v = 0; v < 256; v++) {
 acc += colHist[v];
 if (acc >= bgRank) { val = v; break; }
@@ -1352,7 +1784,6 @@ if (acc >= bgRank) { val = v; break; }
 rawBg[x] = val;
 }
 
-// 利用前綴和做寬視窗移動平均，讓底色曲線平順滑過每個字元
 const bgPrefix = new Float64Array(w + 1);
 for (let x = 0; x < w; x++) bgPrefix[x + 1] = bgPrefix[x] + rawBg[x];
 const smoothR = Math.max(14, Math.round(h * 0.75));
@@ -1363,7 +1794,7 @@ const b = Math.min(w - 1, x + smoothR);
 smoothBg[x] = (bgPrefix[b + 1] - bgPrefix[a]) / (b - a + 1);
 }
 
-// 3. 計算純筆畫深度（ink = 局部底色 - 像素灰階），保留完整灰階反鋸齒
+// 3. 純筆畫灰階輸出（不做硬二值化）
 const ink = new Uint8Array(total);
 const inkHist = new Uint32Array(256);
 for (let y = 0; y < h; y++) {
@@ -1377,8 +1808,7 @@ inkHist[v]++;
 }
 
 const peakTarget = Math.floor(total * 0.992);
-let acc = 0;
-let maxInk = 60;
+let acc = 0, maxInk = 60;
 for (let v = 0; v < 256; v++) {
 acc += inkHist[v];
 if (acc >= peakTarget) { maxInk = v; break; }
@@ -1406,10 +1836,12 @@ gd[i + 3] = 255;
 }
 gCtx.putImageData(gImg, 0, 0);
 
-// 4. 尋找主文字聚落（自動踢掉邊緣獨立黑塊與條碼邊緣殘影）
+// 4. 主文字聚落裁切 + 逐字獨立切割 + 1:1 幾何分類
 const bounds = findMainTextCluster(stretched, w, h);
+const glyphs = segmentGlyphs(stretched, w, h, bounds);
+const shapeRes = classifyGlyphsWithGeometry(glyphs);
 
-// 同步輸出已翻正的原圖實拍條
+// 結果列顯示已翻正原圖實拍條
 if (previewEl) {
 const px = Math.max(0, bounds.x - 10);
 const py = Math.max(0, bounds.y - 6);
@@ -1421,7 +1853,7 @@ previewEl.getContext('2d').drawImage(rawCanvas, px, py, pw, ph, 0, 0, previewEl.
 previewEl.classList.add('show');
 }
 
-// 5. 嚴格 1:1 等比例縮放到 48px 字高 ＋ 純白留白
+// 5. 1:1 比例縮放並執行 Tesseract 輔助校驗
 const ratio = OCR_TARGET_CHAR_H / Math.max(12, bounds.h);
 const outW = Math.max(40, Math.min(960, Math.round(bounds.w * ratio)));
 const outH = OCR_TARGET_CHAR_H;
@@ -1437,17 +1869,41 @@ pCtx.imageSmoothingEnabled = true;
 pCtx.imageSmoothingQuality = 'high';
 pCtx.drawImage(grayCanvas, bounds.x, bounds.y, bounds.w, bounds.h, padX, padY, outW, outH);
 
+const { data } = await ocrWorker.recognize(padCanvas);
+const tessText = sanitize(data.text);
+const finalText = fuseShapeAndTesseract(shapeRes, tessText);
+
+// 若開啟除錯面板，畫出逐字切割綠框與兩引擎對照
 if (debugPanel.classList.contains('show') && debugCanvas) {
 debugCanvas.width = padCanvas.width;
 debugCanvas.height = padCanvas.height;
-debugCanvas.getContext('2d').drawImage(padCanvas, 0, 0);
+const dCtx = debugCanvas.getContext('2d');
+dCtx.drawImage(padCanvas, 0, 0);
+
+const sx = outW / Math.max(1, bounds.w);
+const sy = outH / Math.max(1, bounds.h);
+dCtx.strokeStyle = '#16a34a';
+dCtx.lineWidth = 2;
+for (const g of glyphs) {
+const rx = padX + (g.x1 - bounds.x) * sx;
+const ry = padY + (g.y1 - bounds.y) * sy;
+const rw = g.w * sx;
+const rh = g.h * sy;
+dCtx.strokeRect(rx, ry, rw, rh);
 }
 
-const { data } = await ocrWorker.recognize(padCanvas);
-return sanitize(data.text);
+const tag = isTop ? '上排' : '下排';
+const scorePct = Math.round(shapeRes.avgScore * 100);
+const summary = `${tag}｜切${glyphs.length}字 幾何:${shapeRes.text || '-'}(${scorePct}%) / OCR:${tessText || '-'}`;
+if (isTop) dbgTopSummary = summary;
+else dbgBotSummary = summary;
+dbgInfo.textContent = [dbgTopSummary, dbgBotSummary].filter(Boolean).join('\n');
 }
 
-// 主文字聚落定位：切出純英數字串，自動剃除左右分離黑塊與頂底貼邊雜訊
+return finalText;
+}
+
+// 主文字聚落定位（剃除左右白桌反相塊與頂部條碼殘影）
 function findMainTextCluster(stretched, w, h) {
 const inkThresh = 185;
 const rowInk = new Uint16Array(h);
@@ -1455,8 +1911,7 @@ const rowValid = new Uint8Array(h);
 
 for (let y = 0; y < h; y++) {
 const off = y * w;
-let cnt = 0;
-let flips = 0;
+let cnt = 0, flips = 0;
 let prevDark = stretched[off] < inkThresh ? 1 : 0;
 for (let x = 0; x < w; x++) {
 const dark = stretched[off + x] < inkThresh ? 1 : 0;
@@ -1495,11 +1950,8 @@ curStart = -1;
 }
 }
 
-if (bestRowScore < 0) {
-return { x: 0, y: 0, w, h };
-}
+if (bestRowScore < 0) return { x: 0, y: 0, w, h };
 
-// 水平分群：忽略貫穿整張圖頂到底的貼邊白桌反相塊，並按大空白分開雜訊與主序號
 const bandH = bestEnd - bestStart;
 const minColInk = Math.max(2, Math.floor(bandH * 0.08));
 const colActive = new Uint8Array(w);
@@ -1510,7 +1962,6 @@ let cnt = 0;
 for (let y = bestStart; y < bestEnd; y++) {
 if (stretched[y * w + x] < inkThresh) cnt++;
 }
-// 檢查是否為貼邊貫穿全高的白桌黑條（真字體上下都有黑底留白）
 let fullDark = 0;
 const topTouch = stretched[x] < inkThresh || stretched[w + x] < inkThresh;
 const botTouch = stretched[(h - 1) * w + x] < inkThresh || stretched[(h - 2) * w + x] < inkThresh;
@@ -1526,12 +1977,9 @@ colInkArr[x] = cnt;
 }
 }
 
-// 允許字元間正常間距（最高 0.85 倍字高），超過即視為分離雜訊塊
 const maxCharGap = Math.max(10, Math.round(bandH * 0.85));
 const clusters = [];
-let cs = -1;
-let gap = 0;
-let cInk = 0;
+let cs = -1, gap = 0, cInk = 0;
 
 for (let x = 0; x <= w; x++) {
 const on = x < w ? colActive[x] === 1 : false;
@@ -1544,9 +1992,7 @@ gap++;
 if (gap > maxCharGap || x === w) {
 const ce = x - gap;
 const cw = ce - cs + 1;
-if (cw >= 6) {
-clusters.push({ start: cs, end: ce, width: cw, ink: cInk });
-}
+if (cw >= 6) clusters.push({ start: cs, end: ce, width: cw, ink: cInk });
 cs = -1;
 gap = 0;
 cInk = 0;
@@ -1554,11 +2000,8 @@ cInk = 0;
 }
 }
 
-if (clusters.length === 0) {
-return { x: 0, y: bestStart, w, h: bandH };
-}
+if (clusters.length === 0) return { x: 0, y: bestStart, w, h: bandH };
 
-// 挑選筆畫總量最大、寬度最合理的主序號聚落（直接丟棄邊緣獨立黑塊）
 clusters.sort((a, b) => (b.ink * 0.7 + b.width * bandH * 0.3) - (a.ink * 0.7 + a.width * bandH * 0.3));
 const main = clusters[0];
 
@@ -1592,7 +2035,7 @@ continue;
 const zones = locateZonesInFrame(frameRect);
 updateTrackOverlay(zones);
 
-// 階段一：條碼需連續 3 幀相同才鎖定
+// 階段一：條碼連續 3 幀一致才鎖定
 if (!lockedBarcode) {
 const midCrop = subRectXY(
 frameRect,
@@ -1641,7 +2084,7 @@ lockedBarcode = bcCandidate;
 trackMid.classList.remove('locking');
 trackMid.classList.add('locked');
 setBarcodeRow(lockedBarcode, 'locked', BARCODE_LOCK_TARGET);
-setVerdict('checking', '🔒 條碼已鎖定 (3/3)，動態去光暈核對中...');
+setVerdict('checking', '🔒 條碼已鎖定 (3/3)，逐字幾何核對中...');
 playTone('lock');
 }
 
@@ -1655,10 +2098,10 @@ continue;
 }
 
 // 階段二：同步核對上下兩排
-const topText = await recognizeTextStrip(topCrop, true, previewTop, dbgTop);
+const topText = await recognizeTextStrip(topCrop, true, true, previewTop, dbgTop);
 if (myEpoch !== scanEpoch || isFrozen) continue;
 
-const botText = await recognizeTextStrip(botCrop, false, previewBot, dbgBot);
+const botText = await recognizeTextStrip(botCrop, false, false, previewBot, dbgBot);
 if (myEpoch !== scanEpoch || isFrozen) continue;
 
 lastSnapshotData = { barcode: lockedBarcode, top: topText, bot: botText };
@@ -1700,7 +2143,7 @@ await sleep(50);
 }
 }
 
-// MARK: - 智慧 LCS 差異標色（單碼多字或錯字不再造成整排錯位爆紅）
+// MARK: - 智慧 LCS 差異標色
 function computeMatchedIndices(detected, expected) {
 const m = detected.length;
 const n = expected.length;
