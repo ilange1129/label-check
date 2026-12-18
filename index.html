@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-<title>條碼與雙向文字即時核對 v3</title>
+<title>條碼與雙向文字即時核對 v4</title>
 <!-- 工業級 1D 條碼引擎 ZXing -->
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <!-- 離線 OCR 引擎 -->
@@ -34,11 +34,11 @@ width: 100%;
 height: 100%;
 }
 
-/* 鏡頭區 */
+/* 鏡頭區加大比例 */
 #camera-stage {
 position: relative;
-flex: 1;
-min-height: 40%;
+flex: 1.25;
+min-height: 44%;
 background: #000;
 overflow: hidden;
 }
@@ -55,7 +55,7 @@ display: none;
 z-index: 2;
 }
 
-/* 三區對位框（含隔離緩衝帶，防止條碼滲入文字區） */
+/* 三區對位框：撐滿 96% 寬度至極限 */
 #hud {
 position: absolute;
 inset: 0;
@@ -64,74 +64,78 @@ pointer-events: none;
 display: flex;
 align-items: center;
 justify-content: center;
+padding-top: 26px;
 }
 
 #scan-frame {
 position: relative;
-width: min(86%, 350px);
-max-height: 76%;
+width: 96%;
+max-height: 82%;
 aspect-ratio: 2.2 / 1;
 box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.62);
-border-radius: 10px;
+border-radius: 8px;
 display: flex;
 flex-direction: column;
 overflow: hidden;
 transition: width 0.15s ease;
 }
 #scan-frame.compact {
-width: min(64%, 250px);
+width: 72%;
 }
 
 .zone {
 position: relative;
 width: 100%;
-display: flex;
-align-items: center;
-justify-content: center;
 border: 2px solid rgba(255, 255, 255, 0.55);
 transition: border-color 0.12s, background-color 0.12s;
 }
 /* 上 23% + 隔離 5% + 中條碼 44% + 隔離 5% + 下 23% = 100% */
 #zone-top { height: 23%; }
-#zone-mid { height: 44%; border-color: rgba(0, 229, 255, 0.82); }
+#zone-mid { height: 44%; border-color: rgba(0, 229, 255, 0.85); }
 #zone-bot { height: 23%; }
 
 .zone-gap {
 height: 5%;
 width: 100%;
-background: rgba(0, 0, 0, 0.72);
+background: rgba(0, 0, 0, 0.74);
 border-left: 2px solid rgba(255, 255, 255, 0.25);
 border-right: 2px solid rgba(255, 255, 255, 0.25);
 }
 
-.zone.checking { border-color: #ffd60a; border-width: 3px; background: rgba(255, 214, 10, 0.12); }
-.zone.pass { border-color: #30d158; border-width: 3.5px; background: rgba(48, 209, 88, 0.20); }
-.zone.fail { border-color: #ff453a; border-width: 3.5px; background: rgba(255, 69, 58, 0.28); }
-#zone-mid.locked { border-color: #00e5ff; border-width: 3px; }
+.zone.checking { border-color: #ffd60a; border-width: 3px; background: rgba(255, 214, 10, 0.10); }
+.zone.pass { border-color: #30d158; border-width: 3.5px; background: rgba(48, 209, 88, 0.18); }
+.zone.fail { border-color: #ff453a; border-width: 3.5px; background: rgba(255, 69, 58, 0.24); }
+#zone-mid.locking { border-color: #ffd60a; border-width: 3px; }
+#zone-mid.locked { border-color: #00e5ff; border-width: 3.5px; }
 
 .laser-line {
 position: absolute;
+top: 50%;
 left: 0;
 right: 0;
-height: 1.5px;
-background: rgba(0, 229, 255, 0.65);
+height: 1px;
+background: rgba(0, 229, 255, 0.55);
 }
 
-.zone-hint {
-font-size: 10px;
+/* 提示改放角落，不再遮住中央文字與條碼 */
+.zone-corner {
+position: absolute;
+top: 2px;
+left: 4px;
+font-size: 9px;
 font-weight: 700;
 color: rgba(255, 255, 255, 0.85);
-background: rgba(0, 0, 0, 0.52);
-padding: 1px 6px;
-border-radius: 4px;
+background: rgba(0, 0, 0, 0.55);
+padding: 1px 5px;
+border-radius: 3px;
 }
 
 /* 鏡頭區上方工具列 */
 #top-bar {
 position: absolute;
-top: max(10px, env(safe-area-inset-top));
-left: 10px;
-right: 10px;
+top: max(8px, env(safe-area-inset-top));
+left: 8px;
+right: 8px;
 z-index: 10;
 display: flex;
 align-items: center;
@@ -159,7 +163,7 @@ justify-content: flex-end;
 .mini-btn {
 border: 1px solid rgba(255, 255, 255, 0.25);
 border-radius: 999px;
-padding: 6px 10px;
+padding: 5px 10px;
 font-size: 12px;
 font-weight: 700;
 color: #fff;
@@ -174,25 +178,25 @@ color: #000;
 border-color: #ffd60a;
 }
 
-/* 結果面板 */
+/* 下方結果面板（緊湊排版讓出更多鏡頭高度） */
 #result-panel {
 flex-shrink: 0;
 background: #16191f;
 border-top: 1px solid #2b303a;
-padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
 display: flex;
 flex-direction: column;
-gap: 8px;
+gap: 6px;
 }
 
 #verdict-banner {
 display: flex;
 align-items: center;
 justify-content: space-between;
-padding: 9px 12px;
-border-radius: 10px;
+padding: 8px 11px;
+border-radius: 9px;
 background: #232833;
-font-size: 15px;
+font-size: 14px;
 font-weight: 800;
 }
 #verdict-banner.checking { background: #0a4c8a; }
@@ -217,21 +221,22 @@ border-radius: 5px;
 cursor: pointer;
 }
 
-/* 三列數值＋實拍裁切對照 */
+/* 三列數值＋翻正實拍預覽 */
 .result-grid {
 display: flex;
 flex-direction: column;
-gap: 6px;
+gap: 5px;
 }
 .result-row {
 display: flex;
 flex-direction: column;
-gap: 5px;
-padding: 7px 10px;
+gap: 4px;
+padding: 6px 9px;
 border-radius: 8px;
 background: #0f1217;
 border: 1.5px solid #272c36;
 }
+.result-row.locking { border-color: #ffd60a; }
 .result-row.locked { border-color: #00b8d4; }
 .result-row.pass { border-color: #30d158; background: rgba(48, 209, 88, 0.08); }
 .result-row.fail { border-color: #ff453a; background: rgba(255, 69, 58, 0.12); }
@@ -246,13 +251,13 @@ gap: 8px;
 font-size: 12px;
 font-weight: 700;
 color: #9aa4b2;
-width: 58px;
+width: 56px;
 flex-shrink: 0;
 }
 .row-value {
 flex: 1;
 font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-font-size: 19px;
+font-size: 18px;
 font-weight: 800;
 letter-spacing: 1px;
 color: #e6edf3;
@@ -270,22 +275,22 @@ color: #657080;
 .row-tag {
 font-size: 11px;
 font-weight: 800;
-padding: 3px 8px;
+padding: 3px 7px;
 border-radius: 6px;
 background: #252a34;
 color: #9aa4b2;
 flex-shrink: 0;
 }
+.row-tag.locking { background: #ffd60a; color: #000; }
 .row-tag.locked { background: #00e5ff; color: #000; }
 .row-tag.pass { background: #30d158; color: #000; }
 .row-tag.fail { background: #ff453a; color: #fff; }
 .row-tag.checking { background: #ffd60a; color: #000; }
 
-/* 翻正實拍預覽條（直接目視確認有沒有對準與反光） */
 .crop-preview {
 display: none;
 width: 100%;
-height: 26px;
+height: 24px;
 object-fit: contain;
 background: #000;
 border-radius: 4px;
@@ -297,13 +302,13 @@ border: 1px solid #2b323e;
 .diff-pass { color: #4ade80; }
 .diff-err { background: #ff3b30; color: #ffe600; padding: 0 2px; border-radius: 3px; }
 
-/* 除錯面板（看自適應二值化後的純黑白字） */
+/* 灰階圖除錯面板（直接查看純灰階反相結果與調整對比） */
 #debug-panel {
 display: none;
 background: #0b0d11;
 border: 1px solid #303642;
 border-radius: 8px;
-padding: 7px;
+padding: 6px;
 font-size: 12px;
 }
 #debug-panel.show { display: block; }
@@ -315,7 +320,7 @@ margin-bottom: 6px;
 }
 .debug-canvases canvas {
 width: 100%;
-height: 28px;
+height: 30px;
 object-fit: contain;
 background: #fff;
 border-radius: 4px;
@@ -335,8 +340,8 @@ gap: 8px;
 #next-btn {
 flex: 1;
 border: none;
-border-radius: 12px;
-padding: 14px 16px;
+border-radius: 11px;
+padding: 13px 14px;
 font-size: 16px;
 font-weight: 800;
 cursor: pointer;
@@ -357,8 +362,8 @@ box-shadow: 0 4px 14px rgba(255, 159, 10, 0.35);
 
 #manual-freeze-btn {
 border: 1px solid #3b4454;
-border-radius: 12px;
-padding: 0 13px;
+border-radius: 11px;
+padding: 0 12px;
 font-size: 13px;
 font-weight: 700;
 background: #212630;
@@ -370,17 +375,19 @@ white-space: nowrap;
 /* 橫向模式：左鏡頭、右結果 */
 @media (orientation: landscape) {
 #app { flex-direction: row; }
-#camera-stage { flex: 1.1; height: 100%; min-height: auto; }
+#camera-stage { flex: 1.2; height: 100%; min-height: auto; }
+#hud { padding-top: 22px; }
+#scan-frame { width: 94%; max-height: 80%; }
 #result-panel {
-flex: 1;
+flex: 0.9;
 height: 100%;
 border-top: none;
 border-left: 1px solid #2b303a;
 overflow-y: auto;
 justify-content: space-between;
-padding: 10px max(12px, env(safe-area-inset-right)) 10px 12px;
+padding: 8px max(10px, env(safe-area-inset-right)) 8px 10px;
 }
-.row-value { font-size: 17px; }
+.row-value { font-size: 16px; }
 #next-btn { padding: 11px; font-size: 15px; }
 }
 
@@ -438,20 +445,20 @@ max-width: 340px;
 <button type="button" id="size-btn" class="mini-btn">縮小框</button>
 <button type="button" id="zoom-btn" class="mini-btn" style="display:none;">1x</button>
 <button type="button" id="torch-btn" class="mini-btn" style="display:none;">補光</button>
-<button type="button" id="debug-btn" class="mini-btn">二值圖</button>
+<button type="button" id="debug-btn" class="mini-btn">灰階圖</button>
 </div>
 </div>
 
 <div id="hud">
 <div id="scan-frame">
-<div id="zone-top" class="zone"><span class="zone-hint">上排倒字（勿壓條碼）</span></div>
+<div id="zone-top" class="zone"><span class="zone-corner">上排倒字</span></div>
 <div class="zone-gap"></div>
 <div id="zone-mid" class="zone">
 <div class="laser-line"></div>
-<span class="zone-hint">中間條碼</span>
+<span class="zone-corner">中間條碼</span>
 </div>
 <div class="zone-gap"></div>
-<div id="zone-bot" class="zone"><span class="zone-hint">下排正字（勿壓條碼）</span></div>
+<div id="zone-bot" class="zone"><span class="zone-corner">下排正字</span></div>
 </div>
 </div>
 </div>
@@ -459,7 +466,7 @@ max-width: 340px;
 <!-- 結果與重啟區 -->
 <div id="result-panel">
 <div id="verdict-banner">
-<span id="verdict-text">離標籤約 20cm 對準框線</span>
+<span id="verdict-text">對準標籤（條碼連讀 3 幀鎖定）</span>
 <div id="counter-box">
 <span>✅ <strong id="cnt-pass">0</strong></span>
 <span>❌ <strong id="cnt-fail">0</strong></span>
@@ -471,15 +478,15 @@ max-width: 340px;
 <div id="row-barcode" class="result-row">
 <div class="row-main">
 <span class="row-label">條碼基準</span>
-<span id="val-barcode" class="row-value placeholder">等待讀取中間條碼...</span>
-<span id="tag-barcode" class="row-tag">待測</span>
+<span id="val-barcode" class="row-value placeholder">等待連續 3 幀一致鎖定...</span>
+<span id="tag-barcode" class="row-tag">0/3</span>
 </div>
 </div>
 
 <div id="row-top" class="result-row">
 <div class="row-main">
 <span class="row-label">上排倒字</span>
-<span id="val-top" class="row-value placeholder">掃到條碼後自動核對</span>
+<span id="val-top" class="row-value placeholder">條碼鎖定後自動核對</span>
 <span id="tag-top" class="row-tag">待測</span>
 </div>
 <canvas id="preview-top" class="crop-preview"></canvas>
@@ -488,7 +495,7 @@ max-width: 340px;
 <div id="row-bot" class="result-row">
 <div class="row-main">
 <span class="row-label">下排正字</span>
-<span id="val-bot" class="row-value placeholder">掃到條碼後自動核對</span>
+<span id="val-bot" class="row-value placeholder">條碼鎖定後自動核對</span>
 <span id="tag-bot" class="row-tag">待測</span>
 </div>
 <canvas id="preview-bot" class="crop-preview"></canvas>
@@ -501,11 +508,11 @@ max-width: 340px;
 <canvas id="dbg-bot"></canvas>
 </div>
 <div class="debug-row">
-<span>對比門檻：<strong id="bias-val">14</strong></span>
-<div style="display:flex; gap:6px;">
-<button type="button" id="bias-minus" class="mini-btn">-4</button>
-<button type="button" id="bias-plus" class="mini-btn">+4</button>
-<button type="button" id="invert-btn" class="mini-btn active">黑底亮字</button>
+<span>白底裁切百分位：<strong id="pct-val">82%</strong></span>
+<div style="display:flex; gap:5px;">
+<button type="button" id="pct-minus" class="mini-btn">更白</button>
+<button type="button" id="pct-plus" class="mini-btn">更柔</button>
+<button type="button" id="invert-btn" class="mini-btn active">黑底反相</button>
 </div>
 </div>
 </div>
@@ -519,18 +526,22 @@ max-width: 340px;
 
 <!-- 啟動畫面 -->
 <div id="start-overlay">
-<h1>標籤條碼即時核對 v3</h1>
+<h1>標籤條碼即時核對 v4</h1>
 <div id="line-warn">
 偵測到 <strong>LINE 內建瀏覽器</strong>，請點右下角改用 <strong>Safari / Chrome</strong> 開啟。
 </div>
 <p id="start-desc">
-<strong>拍攝重點：</strong>瀏覽器不會自動切微距，請保持距離約 <strong>18～25 公分</strong>（太近會糊），並善用上方「縮小框」或「2x」讓條碼與文字保持銳利。
+已升級為<strong>滿寬大框＋條碼 3 幀一致鎖定＋純灰階反相辨識</strong>。<br />
+對焦時請保持清晰不晃動，條碼達 3/3 即自動核對並定格。
 </p>
 <button type="button" id="start-btn">啟動鏡頭與辨識引擎</button>
 </div>
 
 <script>
 (() => {
+// 常數設定
+const BARCODE_LOCK_TARGET = 3; // 條碼需連續 3 幀相同才鎖定
+
 // DOM 參照
 const video = document.getElementById('video');
 const freezeCanvas = document.getElementById('freeze-canvas');
@@ -570,9 +581,9 @@ const debugBtn = document.getElementById('debug-btn');
 const debugPanel = document.getElementById('debug-panel');
 const dbgTop = document.getElementById('dbg-top');
 const dbgBot = document.getElementById('dbg-bot');
-const biasVal = document.getElementById('bias-val');
-const biasMinus = document.getElementById('bias-minus');
-const biasPlus = document.getElementById('bias-plus');
+const pctVal = document.getElementById('pct-val');
+const pctMinus = document.getElementById('pct-minus');
+const pctPlus = document.getElementById('pct-plus');
 const invertBtn = document.getElementById('invert-btn');
 
 const startOverlay = document.getElementById('start-overlay');
@@ -595,8 +606,9 @@ let isRunning = false;
 let isFrozen = false;
 let scanEpoch = 0;
 
-let invertMode = true; // 黑底亮字
-let adaptiveC = 14; // 局部自適應對比門檻
+// 純灰階反相參數（無二值化）
+let invertMode = true;
+let whiteClipPct = 82; // 82% 以上溫和拉伸至純白，保留字體灰階反鋸齒
 let torchOn = false;
 let zoomSteps = [];
 let zoomIndex = 0;
@@ -604,8 +616,13 @@ let zoomIndex = 0;
 let passCount = 0;
 let failCount = 0;
 
-let activeBarcode = '';
-let lastBarcodeSeen = 0;
+// 條碼 3 幀連續鎖定狀態
+let bcCandidate = '';
+let bcStreak = 0;
+let bcMissCount = 0;
+let lockedBarcode = '';
+
+// OCR 防抖狀態
 let failStreak = 0;
 let lastFailSignature = '';
 let lastSnapshotData = { barcode: '', top: '', bot: '' };
@@ -640,6 +657,13 @@ gain.gain.setValueAtTime(0.20, now);
 gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
 osc.start(now);
 osc.stop(now + 0.18);
+} else if (type === 'lock') {
+osc.type = 'sine';
+osc.frequency.setValueAtTime(880, now);
+gain.gain.setValueAtTime(0.10, now);
+gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+osc.start(now);
+osc.stop(now + 0.07);
 } else {
 osc.type = 'sawtooth';
 osc.frequency.setValueAtTime(240, now);
@@ -656,7 +680,7 @@ function vibrate(pattern) {
 if (navigator.vibrate) navigator.vibrate(pattern);
 }
 
-// MARK: - 初始化 ZXing 工業級條碼引擎
+// MARK: - 初始化 ZXing
 function initZXing() {
 if (!window.ZXing) return;
 const hints = new Map();
@@ -674,7 +698,7 @@ zxingReader = new window.ZXing.MultiFormatReader();
 zxingReader.setHints(hints);
 }
 
-// MARK: - 啟動按鈕
+// MARK: - 啟動
 startBtn.addEventListener('click', async () => {
 initAudio();
 startBtn.disabled = true;
@@ -685,7 +709,7 @@ if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
 throw new Error('瀏覽器未開放相機權限（請用 Safari / Chrome 開啟 https:// 網址）');
 }
 if (!window.ZXing || !window.Tesseract) {
-throw new Error('辨識引擎套件尚未載入完成，請確認網路連線後重新整理');
+throw new Error('辨識引擎尚未載入完成，請確認網路後重整頁面');
 }
 
 initZXing();
@@ -739,20 +763,17 @@ async function setupCameraCapabilities(track) {
 if (!track || typeof track.getCapabilities !== 'function') return;
 const caps = track.getCapabilities();
 
-// 開啟連續自動對焦
 if (caps.focusMode && caps.focusMode.includes('continuous')) {
 try {
 await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
 } catch (_) {}
 }
 
-// 變焦設定（有支援 2x 就自動提供切換，方便拿遠對焦）
 if (caps.zoom && caps.zoom.max > caps.zoom.min) {
 const candidates = [1.0, 1.5, 2.0, 2.5].filter(v => v >= caps.zoom.min && v <= caps.zoom.max);
 if (candidates.length >= 2) {
 zoomSteps = candidates;
 zoomBtn.style.display = 'inline-block';
-// 若支援 2x，預設從 1.5x 或 2x 起跳避開貼太近失焦
 const preferIdx = zoomSteps.findIndex(v => v >= 1.5);
 if (preferIdx > 0) {
 zoomIndex = preferIdx;
@@ -782,16 +803,17 @@ manualFreezeBtn.addEventListener('click', () => {
 if (isFrozen) return;
 captureFrameToSnapshot();
 const { barcode, top, bot } = lastSnapshotData;
-const topState = (!barcode || !top) ? 'checking' : (top === barcode ? 'pass' : 'fail');
-const botState = (!barcode || !bot) ? 'checking' : (bot === barcode ? 'pass' : 'fail');
+const ref = lockedBarcode || barcode;
+const topState = (!ref || !top) ? 'checking' : (top === ref ? 'pass' : 'fail');
+const botState = (!ref || !bot) ? 'checking' : (bot === ref ? 'pass' : 'fail');
 const isFail = (topState === 'fail' || botState === 'fail');
-freezeResult(isFail ? 'fail' : 'manual', barcode, top, bot, topState, botState, false);
+freezeResult(isFail ? 'fail' : 'manual', ref, top, bot, topState, botState, false);
 });
 
 sizeBtn.addEventListener('click', () => {
 const compact = scanFrame.classList.toggle('compact');
 sizeBtn.classList.toggle('active', compact);
-sizeBtn.textContent = compact ? '標準框' : '縮小框';
+sizeBtn.textContent = compact ? '極大框' : '縮小框';
 });
 
 resetCountBtn.addEventListener('click', () => {
@@ -828,28 +850,30 @@ const shown = debugPanel.classList.toggle('show');
 debugBtn.classList.toggle('active', shown);
 });
 
-biasMinus.addEventListener('click', () => {
-adaptiveC = Math.max(4, adaptiveC - 4);
-biasVal.textContent = adaptiveC;
+pctMinus.addEventListener('click', () => {
+whiteClipPct = Math.max(55, whiteClipPct - 5);
+pctVal.textContent = whiteClipPct + '%';
 });
 
-biasPlus.addEventListener('click', () => {
-adaptiveC = Math.min(40, adaptiveC + 4);
-biasVal.textContent = adaptiveC;
+pctPlus.addEventListener('click', () => {
+whiteClipPct = Math.min(98, whiteClipPct + 5);
+pctVal.textContent = whiteClipPct + '%';
 });
 
 invertBtn.addEventListener('click', () => {
 invertMode = !invertMode;
 invertBtn.classList.toggle('active', invertMode);
-invertBtn.textContent = invertMode ? '黑底亮字' : '白底黑字';
+invertBtn.textContent = invertMode ? '黑底反相' : '白底原色';
 });
 
-// MARK: - 重啟掃描下一張
+// MARK: - 重置並進入下一張掃描
 function resetForNext(withShortDelay) {
 scanEpoch++;
 isFrozen = false;
-activeBarcode = '';
-lastBarcodeSeen = 0;
+bcCandidate = '';
+bcStreak = 0;
+bcMissCount = 0;
+lockedBarcode = '';
 failStreak = 0;
 lastFailSignature = '';
 lastSnapshotData = { barcode: '', top: '', bot: '' };
@@ -859,14 +883,14 @@ frozenPill.classList.remove('show');
 previewTop.classList.remove('show');
 previewBot.classList.remove('show');
 
-zoneMid.classList.remove('locked');
+zoneMid.classList.remove('locking', 'locked');
 zoneTop.classList.remove('checking', 'pass', 'fail');
 zoneBot.classList.remove('checking', 'pass', 'fail');
 
-setVerdict('', '離標籤約 20cm 對準三格框');
-setBarcodeRow('', false);
-setTextRow(rowTop, valTop, tagTop, '', '', 'idle', '掃到條碼後自動核對');
-setTextRow(rowBot, valBot, tagBot, '', '', 'idle', '掃到條碼後自動核對');
+setVerdict('', '對準標籤（條碼連讀 3 幀鎖定）');
+setBarcodeRow('', 'idle', 0);
+setTextRow(rowTop, valTop, tagTop, '', '', 'idle', '條碼鎖定後自動核對');
+setTextRow(rowBot, valBot, tagBot, '', '', 'idle', '條碼鎖定後自動核對');
 
 nextBtn.className = '';
 nextBtn.textContent = '🔄 清空重掃';
@@ -894,8 +918,9 @@ frozenPill.classList.add('show');
 manualFreezeBtn.style.display = 'none';
 
 if (barcode) {
+zoneMid.classList.remove('locking');
 zoneMid.classList.add('locked');
-setBarcodeRow(barcode, true);
+setBarcodeRow(barcode, 'locked', BARCODE_LOCK_TARGET);
 }
 applyZoneClass(zoneTop, topState);
 applyZoneClass(zoneBot, botState);
@@ -929,7 +954,7 @@ nextBtn.textContent = '🔄 繼續掃描下一張';
 }
 }
 
-// MARK: - 單幀擷取與精準座標換算
+// MARK: - 擷取畫面與精準裁切換算
 function captureFrameToSnapshot() {
 const w = video.videoWidth;
 const h = video.videoHeight;
@@ -971,7 +996,7 @@ function sanitize(str) {
 return (str || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
-// MARK: - 高解析度 ZXing 條碼辨識（絕不壓縮細節）
+// MARK: - 高解析度 ZXing 條碼解碼
 function makeZXingSource(canvas) {
 if (window.ZXing.HTMLCanvasElementLuminanceSource) {
 return new window.ZXing.HTMLCanvasElementLuminanceSource(canvas);
@@ -999,7 +1024,6 @@ const val = sanitize(res.getText());
 if (val.length >= 5) return val;
 }
 } catch (_) {
-// 該模式未解出，換下一個二值化器
 } finally {
 zxingReader.reset();
 }
@@ -1009,20 +1033,19 @@ return '';
 }
 
 async function tryDecodeRegion(el, expandY) {
-const crop = getCropRect(el, expandY ? -0.14 : 0, expandY ? -0.14 : 0, 0);
+const crop = getCropRect(el, expandY ? -0.12 : 0, expandY ? -0.12 : 0, 0);
 if (!crop) return '';
 
-// 維持高解析度（最多 1100px 寬），細條碼才不會糊掉
-const targetW = Math.min(1100, Math.round(crop.sw));
-const targetH = Math.max(80, Math.round((crop.sh / crop.sw) * targetW));
+// 搭配滿寬大框，提高條碼最高採樣解析度至 1200px
+const targetW = Math.min(1200, Math.round(crop.sw));
+const targetH = Math.max(84, Math.round((crop.sh / crop.sw) * targetW));
 
 bcCropCanvas.width = targetW;
 bcCropCanvas.height = targetH;
 const cCtx = bcCropCanvas.getContext('2d', { willReadFrequently: true });
 cCtx.drawImage(snapCanvas, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, targetW, targetH);
 
-// 加上左右寬白邊（1D 條碼強制需要 Quiet Zone）
-const padX = 44;
+const padX = 48;
 const padY = 20;
 bcPadCanvas.width = targetW + padX * 2;
 bcPadCanvas.height = targetH + padY * 2;
@@ -1031,7 +1054,6 @@ pCtx.fillStyle = '#ffffff';
 pCtx.fillRect(0, 0, bcPadCanvas.width, bcPadCanvas.height);
 pCtx.drawImage(bcCropCanvas, padX, padY);
 
-// 1. 系統原生 BarcodeDetector（Android 極速）
 if (nativeDetector) {
 try {
 const codes = await nativeDetector.detect(bcPadCanvas);
@@ -1042,11 +1064,10 @@ if (val.length >= 5) return val;
 } catch (_) {}
 }
 
-// 2. ZXing 原圖解碼
 let code = decodeZXingCanvas(bcPadCanvas);
 if (code) return code;
 
-// 3. 若未解出，對條碼區做對比拉伸再解一次
+// 原圖未解出時做對比拉伸再解一次
 const imgData = cCtx.getImageData(0, 0, targetW, targetH);
 const d = imgData.data;
 let minL = 255, maxL = 0;
@@ -1075,22 +1096,22 @@ return '';
 }
 
 async function decodeBarcodeFromSnapshot() {
-// 優先解中間條碼框（上下小幅容錯）；沒讀到則擴大到整個掃描框備援
 const midCode = await tryDecodeRegion(zoneMid, true);
 if (midCode) return midCode;
 return await tryDecodeRegion(scanFrame, false);
 }
 
-// MARK: - 積分圖局部自適應二值化 + 條碼紋路抹除 + OCR
+// MARK: - 純灰階反相（不二值化，保留字體反鋸齒曲線）＋ OCR
 async function recognizeZoneFromSnapshot(zoneEl, rotate180, isTopZone, previewEl, debugCanvas) {
-// 內縮靠近條碼那側 6% 與左右各 3%，先做第一層物理隔離
-const padTop = isTopZone ? 0.04 : 0.08;
-const padBot = isTopZone ? 0.08 : 0.04;
-const crop = getCropRect(zoneEl, padTop, padBot, 0.03);
+// 遠離條碼側小幅內縮，確保不切到條碼線條
+const padTop = isTopZone ? 0.03 : 0.06;
+const padBot = isTopZone ? 0.06 : 0.03;
+const crop = getCropRect(zoneEl, padTop, padBot, 0.02);
 if (!crop || !ocrWorker) return '';
 
-const targetH = 96;
-const targetW = Math.max(140, Math.min(580, Math.round((crop.sw / crop.sh) * targetH)));
+// 搭配大框拉高 OCR 輸入高度至 116px，保留細微筆畫（如 9、8、P）
+const targetH = 116;
+const targetW = Math.max(160, Math.min(680, Math.round((crop.sw / crop.sh) * targetH)));
 
 rawCanvas.width = targetW;
 rawCanvas.height = targetH;
@@ -1103,7 +1124,7 @@ ctx.rotate(Math.PI);
 ctx.drawImage(snapCanvas, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, targetW, targetH);
 ctx.restore();
 
-// 同步輸出「已翻正的原圖實拍條」給結果列目視對照
+// 結果列顯示已翻正的原圖實拍條
 if (previewEl) {
 previewEl.width = targetW;
 previewEl.height = targetH;
@@ -1111,101 +1132,69 @@ previewEl.getContext('2d').drawImage(rawCanvas, 0, 0);
 previewEl.classList.add('show');
 }
 
-// 1. 轉灰階
+// 1. 轉純灰階並依需求反相（完全不做 0/255 硬二值化）
 const imgData = ctx.getImageData(0, 0, targetW, targetH);
 const d = imgData.data;
-const gray = new Uint8Array(targetW * targetH);
+const totalPixels = targetW * targetH;
+const gray = new Uint8Array(totalPixels);
+const hist = new Uint32Array(256);
+
 for (let i = 0, p = 0; i < d.length; i += 4, p++) {
-gray[p] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+const lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+const g = invertMode ? (255 - lum) : lum;
+gray[p] = g;
+hist[g]++;
 }
 
-// 2. 輕度 3x3 平滑降噪（消除金屬表面顆粒雜訊）
-const smooth = new Uint8Array(targetW * targetH);
+// 2. 溫和百分位對比拉伸（黑字落在深灰~純黑，底色平滑提亮，保留所有中間灰階）
+const lowTarget = Math.floor(totalPixels * 0.015);
+const highTarget = Math.floor(totalPixels * (whiteClipPct / 100));
+let acc = 0, lowVal = 0, highVal = 255;
+for (let v = 0; v < 256; v++) {
+acc += hist[v];
+if (acc >= lowTarget) { lowVal = v; break; }
+}
+acc = 0;
+for (let v = 0; v < 256; v++) {
+acc += hist[v];
+if (acc >= highTarget) { highVal = v; break; }
+}
+
+const span = Math.max(24, highVal - lowVal);
+const scale = 255 / span;
+
+// 順便計算四周邊緣平均亮度，用來填補外框白邊（避免人造邊界線被誤讀成 I/1）
+let borderSum = 0;
+let borderCnt = 0;
+
 for (let y = 0; y < targetH; y++) {
-const ym = Math.max(0, y - 1) * targetW;
-const y0 = y * targetW;
-const yp = Math.min(targetH - 1, y + 1) * targetW;
+const rowOff = y * targetW;
+const isYEdge = (y < 2 || y >= targetH - 2);
 for (let x = 0; x < targetW; x++) {
-const xm = Math.max(0, x - 1);
-const xp = Math.min(targetW - 1, x + 1);
-smooth[y0 + x] = (
-gray[ym + xm] + gray[ym + x] + gray[ym + xp] +
-gray[y0 + xm] + gray[y0 + x] + gray[y0 + xp] +
-gray[yp + xm] + gray[yp + x] + gray[yp + xp]
-) / 9;
-}
-}
+const p = rowOff + x;
+let out = Math.round((gray[p] - lowVal) * scale);
+if (out < 0) out = 0;
+else if (out > 255) out = 255;
 
-// 3. 建立積分圖（Integral Image）做局部自適應二值化（抗左右反光不均）
-const stride = targetW + 1;
-const integ = new Uint32Array(stride * (targetH + 1));
-for (let y = 0; y < targetH; y++) {
-let rowSum = 0;
-const srcOff = y * targetW;
-const curRow = (y + 1) * stride;
-const prevRow = y * stride;
-for (let x = 0; x < targetW; x++) {
-rowSum += smooth[srcOff + x];
-integ[curRow + x + 1] = integ[prevRow + x + 1] + rowSum;
-}
-}
-
-const r = 16; // 33x33 局部視窗
-const bin = new Uint8Array(targetW * targetH); // 1 = 黑字, 0 = 白底
-for (let y = 0; y < targetH; y++) {
-const y1 = Math.max(0, y - r);
-const y2 = Math.min(targetH - 1, y + r);
-const r1 = y1 * stride;
-const r2 = (y2 + 1) * stride;
-const rowH = y2 - y1 + 1;
-for (let x = 0; x < targetW; x++) {
-const x1 = Math.max(0, x - r);
-const x2 = Math.min(targetW - 1, x + r);
-const area = rowH * (x2 - x1 + 1);
-const sum = integ[r2 + x2 + 1] - integ[r1 + x2 + 1] - integ[r2 + x1] + integ[r1 + x1];
-const mean = sum / area;
-const val = smooth[y * targetW + x];
-const isInk = invertMode ? (val > mean + adaptiveC) : (val < mean - adaptiveC);
-bin[y * targetW + x] = isInk ? 1 : 0;
-}
-}
-
-// 4. 條碼殘影自動偵測與抹除（只針對面向條碼的邊緣 30% 行）
-// 上排已翻轉 180°，原本靠近條碼的下邊翻正後在「最上方（y=0..30%）」；
-// 下排未翻轉，靠近條碼的上邊同樣在「最上方（y=0..30%）」！
-const edgeLimit = Math.floor(targetH * 0.30);
-for (let y = 0; y < edgeLimit; y++) {
-const off = y * targetW;
-let transitions = 0;
-let inkCount = 0;
-let prev = bin[off];
-for (let x = 1; x < targetW; x++) {
-const cur = bin[off + x];
-if (cur !== prev) transitions++;
-if (cur === 1) inkCount++;
-prev = cur;
-}
-// 條碼特徵：單行黑白切換極頻繁（>=38次）或整條大面積實心黑邊（>65%）
-if (transitions >= 38 || inkCount > targetW * 0.65) {
-for (let wy = Math.max(0, y - 1); wy <= Math.min(targetH - 1, y + 1); wy++) {
-bin.fill(0, wy * targetW, (wy + 1) * targetW);
-}
-}
-}
-
-// 5. 寫回純黑白影像並加上白邊送入 OCR
-for (let i = 0, p = 0; i < d.length; i += 4, p++) {
-const c = bin[p] ? 0 : 255;
-d[i] = d[i + 1] = d[i + 2] = c;
+const i = p << 2;
+d[i] = d[i + 1] = d[i + 2] = out;
 d[i + 3] = 255;
+
+if (isYEdge || x < 2 || x >= targetW - 2) {
+borderSum += out;
+borderCnt++;
+}
+}
 }
 ctx.putImageData(imgData, 0, 0);
 
-const pad = 16;
+// 3. 加上與邊緣平順銜接的留白送入 OCR
+const padBg = Math.max(215, Math.min(255, Math.round(borderSum / Math.max(1, borderCnt))));
+const pad = 22;
 padCanvas.width = targetW + pad * 2;
 padCanvas.height = targetH + pad * 2;
 const pCtx = padCanvas.getContext('2d');
-pCtx.fillStyle = '#ffffff';
+pCtx.fillStyle = `rgb(${padBg},${padBg},${padBg})`;
 pCtx.fillRect(0, 0, padCanvas.width, padCanvas.height);
 pCtx.drawImage(rawCanvas, pad, pad);
 
@@ -1223,75 +1212,88 @@ return sanitize(data.text);
 async function scanLoop() {
 while (isRunning) {
 if (isFrozen || video.readyState < 2) {
-await sleep(80);
+await sleep(70);
 continue;
 }
 
 const myEpoch = scanEpoch;
 if (!captureFrameToSnapshot()) {
-await sleep(80);
+await sleep(70);
 continue;
 }
 
-const now = performance.now();
+// 階段一：尚未鎖定條碼 → 必須連續 3 幀相同才鎖定
+if (!lockedBarcode) {
 const barcode = await decodeBarcodeFromSnapshot();
 if (myEpoch !== scanEpoch || isFrozen) continue;
 
 if (!barcode) {
-if (activeBarcode && now - lastBarcodeSeen > 1800) {
-activeBarcode = '';
-failStreak = 0;
-lastFailSignature = '';
-zoneMid.classList.remove('locked');
-applyZoneClass(zoneTop, 'idle');
-applyZoneClass(zoneBot, 'idle');
-setVerdict('', '離標籤約 20cm 對準三格框');
-setBarcodeRow('', false);
-setTextRow(rowTop, valTop, tagTop, '', '', 'idle', '掃到條碼後自動核對');
-setTextRow(rowBot, valBot, tagBot, '', '', 'idle', '掃到條碼後自動核對');
+bcMissCount++;
+// 連續超過 4 幀都沒讀到才清空計數（容許極短暫手抖，但不同碼一定馬上歸零）
+if (bcMissCount >= 4 && bcStreak > 0) {
+bcCandidate = '';
+bcStreak = 0;
+zoneMid.classList.remove('locking', 'locked');
+setBarcodeRow('', 'idle', 0);
+setVerdict('', '對準標籤（條碼連讀 3 幀鎖定）');
 }
-await sleep(60);
+await sleep(45);
 continue;
 }
 
-// 成功讀到條碼！鎖定基準值並同步核對上下兩排文字
-if (barcode !== activeBarcode) {
-activeBarcode = barcode;
-failStreak = 0;
-lastFailSignature = '';
+bcMissCount = 0;
+if (barcode === bcCandidate) {
+bcStreak++;
+} else {
+bcCandidate = barcode;
+bcStreak = 1;
 }
-lastBarcodeSeen = now;
-zoneMid.classList.add('locked');
-setBarcodeRow(barcode, true);
-setVerdict('checking', '🔍 已讀取條碼，核對上下文字中...');
 
+if (bcStreak < BARCODE_LOCK_TARGET) {
+zoneMid.classList.add('locking');
+zoneMid.classList.remove('locked');
+setBarcodeRow(bcCandidate, 'locking', bcStreak);
+setVerdict('checking', `條碼校驗中 (${bcStreak}/${BARCODE_LOCK_TARGET})，請穩住鏡頭...`);
+await sleep(35);
+continue;
+}
+
+// 達成連續 3 幀一致 → 正式鎖定基準條碼！
+lockedBarcode = bcCandidate;
+zoneMid.classList.remove('locking');
+zoneMid.classList.add('locked');
+setBarcodeRow(lockedBarcode, 'locked', BARCODE_LOCK_TARGET);
+setVerdict('checking', '🔒 條碼已鎖定 (3/3)，純灰階核對上下文字中...');
+playTone('lock');
+}
+
+// 階段二：基準條碼已鎖定 → 使用當下最新一幀同步核對上下純灰階反相文字
 const topText = await recognizeZoneFromSnapshot(zoneTop, true, true, previewTop, dbgTop);
 if (myEpoch !== scanEpoch || isFrozen) continue;
 
 const botText = await recognizeZoneFromSnapshot(zoneBot, false, false, previewBot, dbgBot);
 if (myEpoch !== scanEpoch || isFrozen) continue;
 
-lastSnapshotData = { barcode, top: topText, bot: botText };
+lastSnapshotData = { barcode: lockedBarcode, top: topText, bot: botText };
 
-// 過濾掉明顯長度異常的雜訊（避免半排沒對焦完就誤判）
-const topSane = topText.length > 0 && Math.abs(topText.length - barcode.length) <= 2;
-const botSane = botText.length > 0 && Math.abs(botText.length - barcode.length) <= 2;
+const topSane = topText.length > 0 && Math.abs(topText.length - lockedBarcode.length) <= 2;
+const botSane = botText.length > 0 && Math.abs(botText.length - lockedBarcode.length) <= 2;
 
-const topState = !topSane ? 'checking' : (topText === barcode ? 'pass' : 'fail');
-const botState = !botSane ? 'checking' : (botText === barcode ? 'pass' : 'fail');
+const topState = !topSane ? 'checking' : (topText === lockedBarcode ? 'pass' : 'fail');
+const botState = !botSane ? 'checking' : (botText === lockedBarcode ? 'pass' : 'fail');
 
 applyZoneClass(zoneTop, topState);
 applyZoneClass(zoneBot, botState);
-setTextRow(rowTop, valTop, tagTop, topText, barcode, topState, '對焦辨識中...');
-setTextRow(rowBot, valBot, tagBot, botText, barcode, botState, '對焦辨識中...');
+setTextRow(rowTop, valTop, tagTop, topText, lockedBarcode, topState, '灰階辨識中...');
+setTextRow(rowBot, valBot, tagBot, botText, lockedBarcode, botState, '灰階辨識中...');
 
-// 1. 上下皆完全吻合 → 立即定格為「合格」
+// 1. 上下皆與已鎖定條碼完全一致 → 立即自動定格為「合格」
 if (topState === 'pass' && botState === 'pass') {
-freezeResult('pass', barcode, topText, botText, 'pass', 'pass', true);
+freezeResult('pass', lockedBarcode, topText, botText, 'pass', 'pass', true);
 continue;
 }
 
-// 2. 上下皆有完整序號長度，但至少一邊不同 → 連測兩次相同錯字即定格「異常」
+// 2. 上下皆有完整長度但至少一邊不符 → 連測兩幀同結果即自動定格「異常」
 if (topSane && botSane && (topState === 'fail' || botState === 'fail')) {
 const sig = topText + '|' + botText;
 if (sig === lastFailSignature) {
@@ -1301,7 +1303,7 @@ lastFailSignature = sig;
 failStreak = 1;
 }
 if (failStreak >= 2) {
-freezeResult('fail', barcode, topText, botText, topState, botState, true);
+freezeResult('fail', lockedBarcode, topText, botText, topState, botState, true);
 continue;
 }
 } else {
@@ -1324,18 +1326,23 @@ el.classList.remove('checking', 'pass', 'fail');
 if (state !== 'idle') el.classList.add(state);
 }
 
-function setBarcodeRow(barcode, locked) {
-rowBarcode.className = 'result-row' + (locked ? ' locked' : '');
+function setBarcodeRow(barcode, state, streak) {
+rowBarcode.className = 'result-row' + (state === 'locking' || state === 'locked' ? ' ' + state : '');
 if (!barcode) {
 valBarcode.className = 'row-value placeholder';
-valBarcode.textContent = '等待讀取中間條碼...';
+valBarcode.textContent = '等待連續 3 幀一致鎖定...';
 tagBarcode.className = 'row-tag';
-tagBarcode.textContent = '待測';
-} else {
+tagBarcode.textContent = '0/' + BARCODE_LOCK_TARGET;
+return;
+}
 valBarcode.className = 'row-value';
 valBarcode.textContent = barcode;
+if (state === 'locking') {
+tagBarcode.className = 'row-tag locking';
+tagBarcode.textContent = `校驗 ${streak}/${BARCODE_LOCK_TARGET}`;
+} else {
 tagBarcode.className = 'row-tag locked';
-tagBarcode.textContent = '基準';
+tagBarcode.textContent = '已鎖定';
 }
 }
 
